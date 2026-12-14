@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CineShelf - Discover</title>
+  <link rel="stylesheet" href="css/style.css" />
+</head>
+<body>
+
+  <header class="navbar">
+    <div class="container nav-content">
+      <a href="index.html" class="logo">CINE<span>SHELF</span></a>
+      <nav>
+        <ul class="nav-links">
+          <li><a href="index.html" class="active">Discover</a></li>
+          <li><a href="movies.html">My Shelf</a></li>
+        </ul>
+      </nav>
+    </div>
+  </header>
+
+  <main class="container">
+    <section class="search-hero">
+      <div class="search-bar">
+        <input type="text" id="web-search-input" placeholder="Search movies &amp; TV shows on TMDB..." />
+        <button type="button" id="web-search-btn" class="btn btn-primary">Search</button>
+        <button type="button" id="trending-btn" class="btn btn-secondary">Trending</button>
+      </div>
+      <p id="feed-status" class="status-msg"></p>
+    </section>
+
+    <section>
+      <div id="discover-grid" class="poster-grid"></div>
+    </section>
+  </main>
+
+  <div id="detail-modal" class="modal hidden">
+    <div class="modal-box">
+      <button type="button" id="close-modal-btn" class="modal-close">&times;</button>
+      <div id="modal-content" class="modal-body"></div>
+    </div>
+  </div>
+
+  <footer class="footer">
+    <div class="container">
+      <p>CineShelf &bull; This product uses the TMDB API but is not endorsed or certified by TMDB.</p>
+    </div>
+  </footer>
+
+  <script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
+  <script src="js/config.js"></script>
+  <script src="js/storage.js"></script>
+  <script src="js/dashboard.js"></script>
+</body>
+</html>

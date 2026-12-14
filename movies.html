@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CineShelf - My Shelf</title>
+  <link rel="stylesheet" href="css/style.css" />
+</head>
+<body>
+
+  <header class="navbar">
+    <div class="container nav-content">
+      <a href="index.html" class="logo">CINE<span>SHELF</span></a>
+      <nav>
+        <ul class="nav-links">
+          <li><a href="index.html">Discover</a></li>
+          <li><a href="movies.html" class="active">My Shelf</a></li>
+        </ul>
+      </nav>
+    </div>
+  </header>
+
+  <main class="container">
+    <section class="stats-strip">
+      <div class="stat-pill">Total: <strong id="total-count">0</strong></div>
+      <div class="stat-pill">Watched: <strong id="watched-count">0</strong></div>
+      <div class="stat-pill">Watchlist: <strong id="watchlist-count">0</strong></div>
+    </section>
+
+    <section class="shelf-section">
+      <h2 class="section-heading">TV Shows — Watchlist</h2>
+      <div id="tv-watchlist" class="poster-grid"></div>
+    </section>
+
+    <section class="shelf-section">
+      <h2 class="section-heading">TV Shows — Watched</h2>
+      <div id="tv-watched" class="poster-grid"></div>
+    </section>
+
+    <section class="shelf-section">
+      <h2 class="section-heading">Movies — Watchlist</h2>
+      <div id="movies-watchlist" class="poster-grid"></div>
+    </section>
+
+    <section class="shelf-section">
+      <h2 class="section-heading">Movies — Watched</h2>
+      <div id="movies-watched" class="poster-grid"></div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="container">
+      <p>CineShelf &bull; This product uses the TMDB API but is not endorsed or certified by TMDB.</p>
+    </div>
+  </footer>
+
+  <script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
+  <script src="js/storage.js"></script>
+  <script src="js/movies.js"></script>
+</body>
+</html>
