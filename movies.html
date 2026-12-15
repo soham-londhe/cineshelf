@@ -26,6 +26,19 @@
         <div class="stat-pill">Total: <strong id="total-count">0</strong></div>
         <div class="stat-pill">Watched: <strong id="watched-count">0</strong></div>
         <div class="stat-pill">Watchlist: <strong id="watchlist-count">0</strong></div>
+        <div class="stat-pill">Movies: <strong id="movies-count">0</strong></div>
+        <div class="stat-pill">TV Shows: <strong id="tv-count">0</strong></div>
+      </div>
+
+      <div class="shelf-controls">
+        <select id="sort-select" class="sort-select">
+          <option value="recent">Recently Added</option>
+          <option value="az">A to Z</option>
+        </select>
+        <button type="button" id="export-btn" class="btn btn-secondary btn-small">Export Backup</button>
+        <button type="button" id="import-btn" class="btn btn-secondary btn-small">Import Backup</button>
+        <input type="file" id="import-file" accept=".json" style="display: none;" />
+      </div>
     </section>
 
     <section class="shelf-section">

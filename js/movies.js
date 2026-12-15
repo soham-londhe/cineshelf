@@ -3,10 +3,14 @@ $(document).ready(function () {
     const rawItems = getShelf();
     const watchedCount = rawItems.filter((i) => i.status === "Watched").length;
     const watchlistCount = rawItems.filter((i) => i.status === "Watchlist").length;
+    const moviesCount = rawItems.filter((i) => i.type === "Movie").length;
+    const tvCount = rawItems.filter((i) => i.type === "TV Show").length;
 
     $("#total-count").text(rawItems.length);
     $("#watched-count").text(watchedCount);
     $("#watchlist-count").text(watchlistCount);
+    $("#movies-count").text(moviesCount);
+    $("#tv-count").text(tvCount);
 
     // Keep original array index so Toggle & Delete always update the right item
     let list = rawItems.map((item, idx) => ({ item: item, index: idx }));
