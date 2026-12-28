@@ -27,6 +27,6 @@ A responsive, Criterion-inspired bookshelf web app to discover movies, TV shows,
 4. Deploy on **Netlify** (connected to your GitHub repo) and add `TMDB_API_KEY` under **Site configuration → Environment variables**.
 
 ## Architecture & Database Schema
-[docs/architecture.jpeg]
+[docs/architecture.png]
 
 *This product uses the TMDB API but is not endorsed or certified by TMDB.*
