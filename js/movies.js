@@ -1,6 +1,7 @@
 const TMDB_PROXY = "/.netlify/functions/tmdb";
 const IMG = "https://image.tmdb.org/t/p/w500";
 const VIEW_KEY = "cineshelf_view";
+const LOGO_KEY = "cineshelf_logos_v1";
 
 function tmdb(path, params = {}) {
   const qs = new URLSearchParams({ path, ...params });
@@ -22,6 +23,8 @@ $(function () {
   let activeType = null;
   const seasonCache = {};
   const expandedRows = {};
+  const logoCache = JSON.parse(localStorage.getItem(LOGO_KEY) || "{}");
+  const logoPending = new Set();
 
   $("body").append(`
     <div id="book-modal" class="modal hidden">
@@ -53,15 +56,56 @@ $(function () {
     $("#view-toggle-btn").text(viewMode === "spine" ? "🖼️ Cover View" : "📚 Spine View");
   }
 
+  function updateClearBtn() {
+    const hasFilter =
+      ($("#shelf-search").val() || "").trim() !== "" ||
+      $("#rating-filter").val() !== "all" ||
+      $("#sort-select").val() !== "recent" ||
+      activeCategory !== "all";
+    $("#clear-filters-btn").toggleClass("hidden", !hasFilter);
+  }
+
   function clothClass(id) {
     return `cloth-${Math.abs(Number(id) || 0) % 6}`;
   }
 
   function itemsPerLedge(containerEl) {
     const width = containerEl.clientWidth || 960;
-    if (viewMode === "spine") return Math.max(4, Math.floor((width - 24) / 60));
-    const cardWidth = window.innerWidth <= 650 ? 142 : 166;
-    return Math.max(2, Math.floor((width - 24) / cardWidth));
+    if (viewMode === "spine") return Math.max(4, Math.floor((width - 24 + 5) / 57));
+    const cardW = window.innerWidth <= 650 ? 120 : 148;
+    const gap = 18;
+    return Math.max(2, Math.floor((width - 24 + gap) / (cardW + gap)));
+  }
+
+  function logoKeyFor(item) {
+    const mType = item.mediaType || (item.type === "TV Show" ? "tv" : "movie");
+    return `${mType}_${item.id}`;
+  }
+
+  function saveLogoCache() {
+    try { localStorage.setItem(LOGO_KEY, JSON.stringify(logoCache)); } catch {}
+  }
+
+  function fetchSpineLogo(item) {
+    const k = logoKeyFor(item);
+    if (k in logoCache || logoPending.has(k)) return;
+    logoPending.add(k);
+
+    const mType = item.mediaType || (item.type === "TV Show" ? "tv" : "movie");
+    tmdb(`/${mType}/${item.id}/images`, { include_image_language: "en,null" })
+      .then((d) => {
+        const logos = d.logos || [];
+        const pick = logos.find((l) => l.iso_639_1 === "en") || logos[0];
+        logoCache[k] = pick?.file_path ? IMG + pick.file_path : "";
+        saveLogoCache();
+        if (logoCache[k] && viewMode === "spine") {
+          $(`.book-spine[data-id="${item.id}"][data-type="${item.type}"] .spine-title-slot`).html(
+            `<div class="spine-logo-wrap"><img class="spine-logo" src="${logoCache[k]}" alt="${item.title}" /></div>`
+          );
+        }
+      })
+      .catch(() => {})
+      .finally(() => logoPending.delete(k));
   }
 
   function updateStats(list) {
@@ -150,32 +194,46 @@ $(function () {
     const isTv = item.type === "TV Show";
     const done = item.status === "Watched";
     const yearShort = item.year && item.year !== "N/A" ? item.year : "—";
+    const cachedLogo = logoCache[logoKeyFor(item)];
+    if (!cachedLogo && !(logoKeyFor(item) in logoCache)) fetchSpineLogo(item);
+
+    const centerHtml = cachedLogo
+      ? `<div class="spine-logo-wrap"><img class="spine-logo" src="${cachedLogo}" alt="${item.title}" /></div>`
+      : `<span class="spine-title">${item.title}</span>`;
 
     return `
       <div class="book-spine ${clothClass(item.id)} ${isTv ? "tv-spine" : ""} open-book"
            data-id="${item.id}" data-type="${item.type}" title="${item.title} (${yearShort})">
         <span class="spine-top-dot ${done ? "done" : ""}"></span>
-        <span class="spine-title">${item.title}</span>
+        <div class="spine-title-slot">${centerHtml}</div>
         <span class="spine-band">${yearShort}</span>
       </div>
     `;
   }
 
-  function makeLedge(chunk, isSpine, allowLean, showKindBadge) {
+  function makeLedge(chunk, isSpine, allowLean, showKindBadge, withArrows) {
     const html = chunk.map((item) => (isSpine ? buildSpine(item) : buildCoverCard(item, showKindBadge))).join("");
     const leanClass = isSpine && allowLean && chunk.length >= 2 ? "has-lean" : "";
-    return `<div class="shelf-ledge ${isSpine ? "spine-mode" : ""} ${leanClass}">${html}</div>`;
+    const ledge = `<div class="shelf-ledge ${isSpine ? "spine-mode" : ""} ${leanClass}">${html}</div>`;
+    if (!withArrows) return ledge;
+    return `
+      <div class="ledge-wrap">
+        <button type="button" class="scroll-arrow left" aria-label="Scroll left">‹</button>
+        ${ledge}
+        <button type="button" class="scroll-arrow right" aria-label="Scroll right">›</button>
+      </div>
+    `;
   }
 
   function renderRow(selector, items, visible, showKindBadge = false) {
     const box = $(selector).empty();
     const section = box.closest(".shelf-section");
 
-    if (!visible) {
+    if (!visible || !items.length) {
       section.addClass("hidden");
-      return;
+      return 0;
     }
-    section.removeClass("hidden");
+    section.removeClass("hidden is-empty");
 
     if (!section.find(".section-head-wrap").length) {
       section.find(".section-heading").wrap('<div class="section-head-wrap"></div>');
@@ -183,13 +241,6 @@ $(function () {
     const headWrap = section.find(".section-head-wrap");
     headWrap.find(".view-all-btn").remove();
 
-    if (!items.length) {
-      box.addClass("empty-row").html('<p class="muted">Nothing here yet.</p>');
-      section.addClass("is-empty");
-      return;
-    }
-
-    section.removeClass("is-empty");
     box.removeClass("empty-row");
 
     const isSpine = viewMode === "spine";
@@ -202,22 +253,24 @@ $(function () {
     }
 
     if (!isExpanded) {
-      box.append(makeLedge(items, isSpine, items.length < perRow, showKindBadge));
+      box.append(makeLedge(items, isSpine, items.length < perRow, showKindBadge, items.length > perRow));
     } else {
       for (let i = 0; i < items.length; i += perRow) {
         const chunk = items.slice(i, i + perRow);
-        box.append(makeLedge(chunk, isSpine, chunk.length < perRow, showKindBadge));
+        box.append(makeLedge(chunk, isSpine, chunk.length < perRow, showKindBadge, false));
       }
     }
+    return items.length;
   }
 
   function render() {
     updateViewBtn();
+    updateClearBtn();
     const loggedIn = window.isLoggedIn && isLoggedIn();
 
     if (!loggedIn) {
       updateStats([]);
-      $(".shelf-top-bar, #category-tabs, #rating-chart, .shelf-section, #random-pick-result").addClass("hidden");
+      $(".shelf-top-bar, #category-tabs, #rating-chart, .shelf-section, #random-pick-result, #empty-shelf-msg").addClass("hidden");
       if (!$("#login-gate").length) {
         $("main.container").append(`
           <div id="login-gate" class="login-gate">
@@ -242,12 +295,24 @@ $(function () {
     const showMovie = activeCategory === "all" || activeCategory === "movie";
     const showAnime = activeCategory === "all" || activeCategory === "anime";
 
-    renderRow("#tv-watchlist", list.filter((x) => !x.isAnime && x.type === "TV Show" && x.status === "Watchlist"), showTv);
-    renderRow("#tv-watched", list.filter((x) => !x.isAnime && x.type === "TV Show" && x.status === "Watched"), showTv);
-    renderRow("#movies-watchlist", list.filter((x) => !x.isAnime && x.type === "Movie" && x.status === "Watchlist"), showMovie);
-    renderRow("#movies-watched", list.filter((x) => !x.isAnime && x.type === "Movie" && x.status === "Watched"), showMovie);
-    renderRow("#anime-watchlist", list.filter((x) => x.isAnime && x.status === "Watchlist"), showAnime, true);
-    renderRow("#anime-watched", list.filter((x) => x.isAnime && x.status === "Watched"), showAnime, true);
+    let shown = 0;
+    shown += renderRow("#tv-watchlist", list.filter((x) => !x.isAnime && x.type === "TV Show" && x.status === "Watchlist"), showTv);
+    shown += renderRow("#tv-watched", list.filter((x) => !x.isAnime && x.type === "TV Show" && x.status === "Watched"), showTv);
+    shown += renderRow("#movies-watchlist", list.filter((x) => !x.isAnime && x.type === "Movie" && x.status === "Watchlist"), showMovie);
+    shown += renderRow("#movies-watched", list.filter((x) => !x.isAnime && x.type === "Movie" && x.status === "Watched"), showMovie);
+    shown += renderRow("#anime-watchlist", list.filter((x) => x.isAnime && x.status === "Watchlist"), showAnime, true);
+    shown += renderRow("#anime-watched", list.filter((x) => x.isAnime && x.status === "Watched"), showAnime, true);
+
+    if (!shown) {
+      if (!$("#empty-shelf-msg").length) {
+        $("main.container").append('<p id="empty-shelf-msg" class="muted" style="text-align:center; padding:50px 0;"></p>');
+      }
+      $("#empty-shelf-msg")
+        .text(all.length ? "No titles match your current filters." : "Your shelf is empty. Add titles from Discover or + Bulk Add!")
+        .removeClass("hidden");
+    } else {
+      $("#empty-shelf-msg").addClass("hidden");
+    }
   }
 
   function getItem(id, type) {
@@ -341,10 +406,26 @@ $(function () {
     if (window.openLoginModal) openLoginModal();
   });
 
+  $(document).on("click", ".scroll-arrow", function () {
+    const ledge = $(this).siblings(".shelf-ledge")[0];
+    if (!ledge) return;
+    const dir = $(this).hasClass("left") ? -1 : 1;
+    ledge.scrollBy({ left: dir * 500, behavior: "smooth" });
+  });
+
   $("#category-tabs").on("click", ".genre-pill", function () {
     $("#category-tabs .genre-pill").removeClass("active");
     $(this).addClass("active");
     activeCategory = $(this).data("cat");
+    render();
+  });
+
+  $("#clear-filters-btn").on("click", () => {
+    $("#shelf-search").val("");
+    $("#rating-filter").val("all");
+    $("#sort-select").val("recent");
+    activeCategory = "all";
+    $("#category-tabs .genre-pill").removeClass("active").first().addClass("active");
     render();
   });
 
