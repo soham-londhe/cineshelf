@@ -350,3 +350,18 @@ body.light .modal-overview, body.light .rec-card p { color: #3c3832; }
   .random-box-content { flex-wrap: wrap; }
   .rec-grid { grid-template-columns: repeat(2, 1fr); }
 }
+/* Logged-out prompt card on My Shelf */
+.login-gate {
+  max-width: 420px;
+  margin: 80px auto;
+  padding: 36px 28px;
+  text-align: center;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  align-items: center;
+}
+.login-gate h2 { font-family: Georgia, "Times New Roman", serif; font-size: 24px; }

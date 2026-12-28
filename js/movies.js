@@ -189,16 +189,25 @@ $(function () {
   function render() {
     updateViewBtn();
     const loggedIn = window.isLoggedIn && isLoggedIn();
-    const allSelectors = "#tv-watchlist, #tv-watched, #movies-watchlist, #movies-watched, #anime-watchlist, #anime-watched";
 
     if (!loggedIn) {
       updateStats([]);
-      const msg = '<p class="muted">Log in to view and sync your shelf.</p>';
-      $(allSelectors).each(function () {
-        $(this).addClass("empty-row").html(msg).closest(".shelf-section").addClass("is-empty");
-      });
+      $(".shelf-top-bar, .shelf-section, #random-pick-result").addClass("hidden");
+      if (!$("#login-gate").length) {
+        $("main.container").append(`
+          <div id="login-gate" class="login-gate">
+            <h2>Your Personal Shelf</h2>
+            <p class="muted">Log in or sign up to track your movies, TV shows, and anime across devices.</p>
+            <button type="button" class="btn btn-primary" id="gate-login-btn">Login / Sign Up</button>
+          </div>
+        `);
+      }
+      $("#login-gate").removeClass("hidden");
       return;
     }
+
+    $("#login-gate").addClass("hidden");
+    $(".shelf-top-bar, .shelf-section").removeClass("hidden");
 
     const all = getShelf();
     updateStats(all);
@@ -298,6 +307,10 @@ $(function () {
   }
 
   /* Events */
+  $(document).on("click", "#gate-login-btn", () => {
+    if (window.openLoginModal) openLoginModal();
+  });
+
   $("#view-toggle-btn").on("click", () => {
     viewMode = viewMode === "spine" ? "cover" : "spine";
     localStorage.setItem(VIEW_KEY, viewMode);
@@ -441,7 +454,7 @@ $(function () {
     render();
   });
 
-  /* Export / Import JSON */
+  /* Export JSON Backup */
   $("#export-btn").on("click", () => {
     const blob = new Blob([JSON.stringify(getShelf(), null, 2)], { type: "application/json" });
     const a = document.createElement("a");
