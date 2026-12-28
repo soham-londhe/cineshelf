@@ -1,65 +1,82 @@
-const TMDB_BASE = "https://api.themoviedb.org/3";
-const IMG_BASE = "https://image.tmdb.org/t/p/w500";
+const TMDB_PROXY = "/.netlify/functions/tmdb";
+const IMG = "https://image.tmdb.org/t/p/w500";
 
-const GENRE_MAP = {
-  action:    { label: "Action",    movie: 28,  tv: 10759 },
-  comedy:    { label: "Comedy",    movie: 35,  tv: 35 },
-  drama:     { label: "Drama",     movie: 18,  tv: 18 },
-  scifi:     { label: "Sci-Fi",    movie: 878, tv: 10765 },
-  crime:     { label: "Crime",     movie: 80,  tv: 80 },
-  animation: { label: "Animation", movie: 16,  tv: 16 }
+const GENRES = {
+  action:    ["Action", 28, 10759],
+  comedy:    ["Comedy", 35, 35],
+  drama:     ["Drama", 18, 18],
+  scifi:     ["Sci-Fi", 878, 10765],
+  crime:     ["Crime", 80, 80],
+  animation: ["Animation", 16, 16]
 };
 
-$(document).ready(function () {
-  let movieList = [];
-  let tvList = [];
-  let recList = [];
-  let currentModalItem = null;
+function tmdb(path, params = {}) {
+  const qs = new URLSearchParams({ path, ...params });
+  return fetch(`${TMDB_PROXY}?${qs}`).then((r) => {
+    if (!r.ok) throw new Error("TMDB error");
+    return r.json();
+  });
+}
 
-  function formatItem(raw, forcedType) {
-    const mediaType = forcedType || raw.media_type;
-    const isTV = mediaType === "tv";
-    const date = raw.release_date || raw.first_air_date || "";
+function detectAnime(r) {
+  const hasAnim = (r.genre_ids || []).includes(16) || (r.genres || []).some((g) => g.id === 16);
+  return hasAnim && r.original_language === "ja";
+}
 
+$(function () {
+  let movies = [];
+  let shows = [];
+  let recs = [];
+  let activeItem = null;
+
+  function format(r, forcedType) {
+    const mediaType = forcedType || r.media_type;
+    const date = r.release_date || r.first_air_date || "";
+    const isAnime = detectAnime(r);
     return {
-      id: raw.id,
-      mediaType: mediaType,
-      type: isTV ? "TV Show" : "Movie",
-      title: raw.title || raw.name || "Untitled",
+      id: r.id,
+      mediaType,
+      type: mediaType === "tv" ? "TV Show" : "Movie",
+      isAnime,
+      title: r.title || r.name || "Untitled",
       year: date ? date.slice(0, 4) : "N/A",
-      rating: raw.vote_average ? raw.vote_average.toFixed(1) : "N/A",
-      poster: raw.poster_path ? IMG_BASE + raw.poster_path : "",
-      overview: raw.overview || "No overview available."
+      rating: r.vote_average ? r.vote_average.toFixed(1) : "N/A",
+      poster: r.poster_path ? IMG + r.poster_path : "",
+      overview: r.overview || "No overview available."
     };
   }
 
-  function renderRow(containerId, items, listName) {
-    const row = $(containerId).empty();
-    if (items.length === 0) {
-      row.html('<p class="muted">No results found.</p>');
-      return;
-    }
+  function showLoadError(id) {
+    $(id).html('<p class="muted">Could not load titles. Check your internet and try again.</p>');
+  }
 
-    items.forEach(function (item, index) {
-      const poster = item.poster
-        ? `<img src="${item.poster}" alt="${item.title}" />`
+  function showRow(id, list, name) {
+    const box = $(id).empty();
+    if (!list.length) return box.html('<p class="muted">No results found.</p>');
+
+    list.forEach((item, i) => {
+      const saved = window.isLoggedIn && isLoggedIn() ? findOnShelf(item.id, item.type) : null;
+      const badgeText = item.isAnime ? (item.mediaType === "tv" ? "Anime TV" : "Anime Film") : item.type;
+      const img = item.poster
+        ? `<img src="${item.poster}" alt="${item.title}">`
         : `<div class="no-poster">${item.title}</div>`;
 
-      row.append(`
+      box.append(`
         <article class="show-card">
-          <div class="poster-wrap open-detail" data-list="${listName}" data-index="${index}">
-            ${poster}
-            <span class="type-pill">${item.type}</span>
+          <div class="poster-wrap open-detail" data-list="${name}" data-i="${i}">
+            ${img}
+            <span class="type-pill">${badgeText}</span>
             <span class="rating-pill">★ ${item.rating}</span>
+            ${saved ? `<span class="shelf-badge">✓ ${saved.status}</span>` : ""}
           </div>
           <div class="show-body">
             <div>
-              <h3 class="show-title open-detail" data-list="${listName}" data-index="${index}">${item.title}</h3>
+              <h3 class="show-title open-detail" data-list="${name}" data-i="${i}">${item.title}</h3>
               <p class="show-year">${item.year}</p>
             </div>
             <div class="show-actions">
-              <button class="btn btn-primary btn-small add-btn" data-list="${listName}" data-index="${index}" data-status="Watchlist">+ Watchlist</button>
-              <button class="btn btn-watched btn-small add-btn" data-list="${listName}" data-index="${index}" data-status="Watched">✓ Watched</button>
+              <button class="btn btn-primary btn-small add-btn" data-list="${name}" data-i="${i}" data-status="Watchlist">+ Watchlist</button>
+              <button class="btn btn-watched btn-small add-btn" data-list="${name}" data-i="${i}" data-status="Watched">✓ Watched</button>
             </div>
           </div>
         </article>
@@ -67,197 +84,167 @@ $(document).ready(function () {
     });
   }
 
+  function refresh() {
+    showRow("#movies-discover", movies, "movie");
+    showRow("#tv-discover", shows, "tv");
+  }
+
   function loadTrending() {
-    if (typeof TMDB_API_KEY === "undefined" || TMDB_API_KEY === "") {
-      $("#feed-status").text("Missing API key in js/config.js.");
-      return;
-    }
-
     $("#feed-status").text("Trending This Week");
+    $("#movies-discover, #tv-discover").html('<p class="muted">Loading...</p>');
 
-    fetch(`${TMDB_BASE}/trending/movie/week?api_key=${TMDB_API_KEY}`)
-      .then((res) => res.json())
-      .then((data) => {
-        movieList = (data.results || []).map((r) => formatItem(r, "movie"));
-        renderRow("#movies-discover", movieList, "movie");
-      });
+    tmdb("/trending/movie/week")
+      .then((d) => { movies = (d.results || []).map((x) => format(x, "movie")); showRow("#movies-discover", movies, "movie"); })
+      .catch(() => showLoadError("#movies-discover"));
 
-    fetch(`${TMDB_BASE}/trending/tv/week?api_key=${TMDB_API_KEY}`)
-      .then((res) => res.json())
-      .then((data) => {
-        tvList = (data.results || []).map((r) => formatItem(r, "tv"));
-        renderRow("#tv-discover", tvList, "tv");
-      });
+    tmdb("/trending/tv/week")
+      .then((d) => { shows = (d.results || []).map((x) => format(x, "tv")); showRow("#tv-discover", shows, "tv"); })
+      .catch(() => showLoadError("#tv-discover"));
   }
 
-  function loadByGenre(genreKey) {
-    if (genreKey === "all") {
-      loadTrending();
-      return;
-    }
+  function loadGenre(key) {
+    if (key === "all") return loadTrending();
+    const [label, mId, tvId] = GENRES[key];
+    $("#feed-status").text(`Popular ${label}`);
+    $("#movies-discover, #tv-discover").html('<p class="muted">Loading...</p>');
 
-    if (typeof TMDB_API_KEY === "undefined" || TMDB_API_KEY === "") {
-      $("#feed-status").text("Missing API key in js/config.js.");
-      return;
-    }
+    tmdb("/discover/movie", { with_genres: mId, sort_by: "popularity.desc" })
+      .then((d) => { movies = (d.results || []).map((x) => format(x, "movie")); showRow("#movies-discover", movies, "movie"); })
+      .catch(() => showLoadError("#movies-discover"));
 
-    const genre = GENRE_MAP[genreKey];
-    $("#feed-status").text(`Popular ${genre.label}`);
-
-    fetch(`${TMDB_BASE}/discover/movie?api_key=${TMDB_API_KEY}&with_genres=${genre.movie}&sort_by=popularity.desc`)
-      .then((res) => res.json())
-      .then((data) => {
-        movieList = (data.results || []).map((r) => formatItem(r, "movie"));
-        renderRow("#movies-discover", movieList, "movie");
-      });
-
-    fetch(`${TMDB_BASE}/discover/tv?api_key=${TMDB_API_KEY}&with_genres=${genre.tv}&sort_by=popularity.desc`)
-      .then((res) => res.json())
-      .then((data) => {
-        tvList = (data.results || []).map((r) => formatItem(r, "tv"));
-        renderRow("#tv-discover", tvList, "tv");
-      });
+    tmdb("/discover/tv", { with_genres: tvId, sort_by: "popularity.desc" })
+      .then((d) => { shows = (d.results || []).map((x) => format(x, "tv")); showRow("#tv-discover", shows, "tv"); })
+      .catch(() => showLoadError("#tv-discover"));
   }
 
-  function openDetailModal(item) {
-    currentModalItem = item;
-    $("#modal-content").html('<p class="muted">Loading full details...</p>');
+  function search() {
+    const q = $("#web-search-input").val().trim();
+    if (!q) return;
+
+    $(".genre-pill").removeClass("active");
+    $("#feed-status").text(`Search results for "${q}"`);
+    $("#movies-discover, #tv-discover").html('<p class="muted">Searching...</p>');
+
+    tmdb("/search/multi", { query: q })
+      .then((d) => {
+        const res = d.results || [];
+        movies = res.filter((x) => x.media_type === "movie").map((x) => format(x, "movie"));
+        shows = res.filter((x) => x.media_type === "tv").map((x) => format(x, "tv"));
+        refresh();
+      })
+      .catch(() => { showLoadError("#movies-discover"); showLoadError("#tv-discover"); });
+  }
+
+  function openModal(item) {
+    activeItem = { ...item };
+    $("#modal-content").html('<p class="muted">Loading...</p>');
     $("#detail-modal").removeClass("hidden");
 
-    fetch(`${TMDB_BASE}/${item.mediaType}/${item.id}?api_key=${TMDB_API_KEY}&append_to_response=credits,watch/providers,videos,recommendations`)
-      .then((res) => res.json())
+    tmdb(`/${item.mediaType}/${item.id}`, { append_to_response: "credits,watch/providers,videos,recommendations" })
       .then((d) => {
+        activeItem.isAnime = activeItem.isAnime || detectAnime(d);
         const genres = (d.genres || []).map((g) => g.name).join(", ") || "N/A";
-        const cast = d.credits && d.credits.cast
-          ? d.credits.cast.slice(0, 5).map((c) => c.name).join(", ")
-          : "Not listed";
+        const cast = d.credits?.cast?.slice(0, 5).map((c) => c.name).join(", ") || "N/A";
+        const inProv = d["watch/providers"]?.results?.IN?.flatrate || [];
+        const streaming = inProv.length ? inProv.map((p) => p.provider_name).join(", ") : "Not listed in India";
 
-        const providers = d["watch/providers"] && d["watch/providers"].results && d["watch/providers"].results.IN;
-        let streaming = "Not listed for streaming in India";
-        if (providers && providers.flatrate && providers.flatrate.length > 0) {
-          streaming = providers.flatrate.map((p) => p.provider_name).join(", ");
-        }
+        const vids = d.videos?.results || [];
+        const trailer = vids.find((v) => v.site === "YouTube" && (v.type === "Trailer" || v.type === "Teaser"));
+        const trailerBtn = trailer ? `<a href="https://www.youtube.com/watch?v=${trailer.key}" target="_blank" class="btn btn-trailer">▶ Trailer</a>` : "";
 
-        const videos = (d.videos && d.videos.results) || [];
-        const trailer = videos.find((v) => v.site === "YouTube" && v.type === "Trailer")
-          || videos.find((v) => v.site === "YouTube" && v.type === "Teaser");
-        const trailerBtn = trailer
-          ? `<a href="https://www.youtube.com/watch?v=${trailer.key}" target="_blank" rel="noopener" class="btn btn-trailer">▶ Watch Trailer</a>`
-          : "";
+        const director = d.credits?.crew?.find((p) => p.job === "Director")?.name || "N/A";
+        const extra = item.mediaType === "tv"
+          ? `${d.number_of_seasons || 0} Seasons • ${d.number_of_episodes || 0} Episodes`
+          : `${d.runtime ? d.runtime + " min" : "N/A"} • Director: ${director}`;
 
-        let extraInfo = "";
-        if (item.mediaType === "tv") {
-          extraInfo = `${d.number_of_seasons || 0} Seasons &bull; ${d.number_of_episodes || 0} Episodes &bull; ${d.status || "N/A"}`;
-        } else {
-          const director = d.credits && d.credits.crew ? d.credits.crew.find((p) => p.job === "Director") : null;
-          extraInfo = `${d.runtime ? d.runtime + " min" : "N/A"} &bull; Director: ${director ? director.name : "N/A"}`;
-        }
-
-        recList = (d.recommendations && d.recommendations.results ? d.recommendations.results.slice(0, 4) : [])
-          .map((r) => formatItem(r, r.media_type || item.mediaType));
-
-        let recHtml = "";
-        if (recList.length > 0) {
-          const cards = recList.map((rec, i) => `
-            <div class="rec-card" data-index="${i}">
-              ${rec.poster ? `<img src="${rec.poster}" alt="${rec.title}" />` : `<div class="no-poster">${rec.title}</div>`}
-              <p>${rec.title}</p>
+        recs = (d.recommendations?.results || []).slice(0, 4).map((x) => format(x, x.media_type || item.mediaType));
+        const recHtml = recs.length ? `
+          <div class="rec-section">
+            <h4>More Like This</h4>
+            <div class="rec-grid">
+              ${recs.map((x, i) => `
+                <div class="rec-card" data-i="${i}">
+                  ${x.poster ? `<img src="${x.poster}" alt="${x.title}">` : `<div class="no-poster">${x.title}</div>`}
+                  <p>${x.title}</p>
+                </div>`).join("")}
             </div>
-          `).join("");
-          recHtml = `
-            <div class="rec-section">
-              <h4>More Like This</h4>
-              <div class="rec-grid">${cards}</div>
-            </div>
-          `;
-        }
-
-        const poster = item.poster ? `<img src="${item.poster}" alt="${item.title}" />` : "";
-        const tagline = d.tagline ? `<p class="muted"><em>"${d.tagline}"</em></p>` : "";
+          </div>` : "";
 
         $("#modal-content").html(`
-          ${poster}
+          ${item.poster ? `<img src="${item.poster}" alt="${item.title}">` : ""}
           <div class="modal-info">
             <h2>${item.title} (${item.year})</h2>
-            ${tagline}
-            <p class="modal-meta">★ ${item.rating} (${d.vote_count || 0} votes) &bull; ${genres}</p>
-            <p class="modal-meta">${extraInfo}</p>
+            <p class="modal-meta">★ ${item.rating} • ${genres}</p>
+            <p class="modal-meta">${extra}</p>
             <p class="modal-meta"><strong>Streaming (IN):</strong> ${streaming}</p>
             <p class="modal-meta"><strong>Cast:</strong> ${cast}</p>
             <p class="modal-overview">${d.overview || item.overview}</p>
             <div class="modal-actions">
-              <button class="btn btn-primary modal-add" data-status="Watchlist">+ Add to Watchlist</button>
-              <button class="btn btn-watched modal-add" data-status="Watched">✓ Mark as Watched</button>
+              <button class="btn btn-primary modal-add" data-status="Watchlist">+ Watchlist</button>
+              <button class="btn btn-watched modal-add" data-status="Watched">✓ Watched</button>
               ${trailerBtn}
             </div>
             ${recHtml}
           </div>
         `);
+      })
+      .catch(() => {
+        $("#modal-content").html('<p class="muted">Could not load details. Check your internet and try again.</p>');
       });
   }
+
+  const pick = (el) => ($(el).data("list") === "tv" ? shows : movies)[$(el).data("i")];
 
   $("#genreBar").on("click", ".genre-pill", function () {
     $(".genre-pill").removeClass("active");
     $(this).addClass("active");
     $("#web-search-input").val("");
-    loadByGenre($(this).data("genre"));
+    loadGenre($(this).data("genre"));
   });
 
-  $("#web-search-btn").on("click", function () {
-    const query = $("#web-search-input").val().trim();
-    if (!query || typeof TMDB_API_KEY === "undefined") return;
+  $("#web-search-btn").on("click", search);
+  $("#web-search-input").on("keydown", (e) => { if (e.key === "Enter") search(); });
 
-    $(".genre-pill").removeClass("active");
-    $("#feed-status").text(`Search results for "${query}"`);
-    fetch(`${TMDB_BASE}/search/multi?api_key=${TMDB_API_KEY}&query=${encodeURIComponent(query)}`)
-      .then((res) => res.json())
-      .then((data) => {
-        const results = data.results || [];
-        movieList = results.filter((r) => r.media_type === "movie").map((r) => formatItem(r, "movie"));
-        tvList = results.filter((r) => r.media_type === "tv").map((r) => formatItem(r, "tv"));
-        renderRow("#movies-discover", movieList, "movie");
-        renderRow("#tv-discover", tvList, "tv");
-      });
-  });
-
-  $("#trending-btn").on("click", function () {
+  $("#trending-btn").on("click", () => {
     $("#web-search-input").val("");
-    $(".genre-pill").removeClass("active");
-    $('.genre-pill[data-genre="all"]').addClass("active");
+    $(".genre-pill").removeClass("active").first().addClass("active");
     loadTrending();
   });
 
-  function getItem(listName, index) {
-    return listName === "tv" ? tvList[index] : movieList[index];
-  }
-
   $("#movies-discover, #tv-discover").on("click", ".add-btn", function () {
-    const item = getItem($(this).data("list"), $(this).data("index"));
+    if (window.isLoggedIn && !isLoggedIn()) return openLoginModal();
     const status = $(this).data("status");
-    addToShelf(Object.assign({}, item, { status: status }));
-    $(this).text("Saved!").prop("disabled", true);
+    addToShelf({ ...pick(this), status });
+    refresh();
+    showToast("Saved to " + status + "!");
   });
 
   $("#movies-discover, #tv-discover").on("click", ".open-detail", function () {
-    const item = getItem($(this).data("list"), $(this).data("index"));
-    openDetailModal(item);
+    openModal(pick(this));
   });
 
   $("#modal-content").on("click", ".rec-card", function () {
-    const recItem = recList[$(this).data("index")];
-    if (recItem) openDetailModal(recItem);
+    openModal(recs[$(this).data("i")]);
   });
 
   $("#modal-content").on("click", ".modal-add", function () {
-    if (!currentModalItem) return;
+    if (window.isLoggedIn && !isLoggedIn()) return openLoginModal();
+    if (!activeItem) return;
     const status = $(this).data("status");
-    addToShelf(Object.assign({}, currentModalItem, { status: status }));
+    addToShelf({ ...activeItem, status });
+    refresh();
     $("#detail-modal").addClass("hidden");
+    showToast("Saved to " + status + "!");
   });
 
-  $("#close-modal-btn").on("click", function () {
-    $("#detail-modal").addClass("hidden");
+  $("#close-modal-btn").on("click", () => $("#detail-modal").addClass("hidden"));
+  $("#detail-modal").on("click", function (e) {
+    if (e.target === this) $("#detail-modal").addClass("hidden");
+  });
+  $(document).on("keydown", (e) => {
+    if (e.key === "Escape") $("#detail-modal").addClass("hidden");
   });
 
+  window.onShelfSync = refresh;
   loadTrending();
 });
