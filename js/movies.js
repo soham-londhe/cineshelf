@@ -17,6 +17,7 @@ function detectAnime(r) {
 
 $(function () {
   let viewMode = localStorage.getItem(VIEW_KEY) || "cover";
+  let activeCategory = "all";
   let activeId = null;
   let activeType = null;
   const seasonCache = {};
@@ -80,6 +81,21 @@ $(function () {
     $("#tv-count").text(tv);
     $("#anime-count").text(anime);
     $("#avg-rating").text(avg);
+
+    const chart = $("#rating-chart");
+    if (!rated.length) return chart.addClass("hidden");
+    const counts = [5, 4, 3, 2, 1].map((n) => rated.filter((x) => Number(x.userStars) === n).length);
+    const max = Math.max(...counts, 1);
+    chart.removeClass("hidden").html(
+      [5, 4, 3, 2, 1].map((n, i) => `
+        <div class="rating-bar-item">
+          <div class="rating-bar-track">
+            <div class="rating-bar-fill" style="height:${Math.round((counts[i] / max) * 100)}%"></div>
+          </div>
+          <span class="rating-bar-label">${n}★ (${counts[i]})</span>
+        </div>
+      `).join("")
+    );
   }
 
   function getFiltered(list) {
@@ -87,7 +103,7 @@ $(function () {
     const minRate = $("#rating-filter").val();
     const sort = $("#sort-select").val();
 
-    let out = list.filter((item) => {
+    const out = list.filter((item) => {
       if (q && !item.title.toLowerCase().includes(q)) return false;
       const stars = Number(item.userStars) || 0;
       if (minRate === "5" && stars !== 5) return false;
@@ -97,6 +113,9 @@ $(function () {
     });
 
     if (sort === "az") out.sort((a, b) => a.title.localeCompare(b.title));
+    if (sort === "user-rating") out.sort((a, b) => (Number(b.userStars) || 0) - (Number(a.userStars) || 0));
+    if (sort === "tmdb-rating") out.sort((a, b) => (Number(b.rating) || 0) - (Number(a.rating) || 0));
+    if (sort === "year") out.sort((a, b) => (Number(b.year) || 0) - (Number(a.year) || 0));
     return out;
   }
 
@@ -148,9 +167,15 @@ $(function () {
     return `<div class="shelf-ledge ${isSpine ? "spine-mode" : ""} ${leanClass}">${html}</div>`;
   }
 
-  function renderRow(selector, items, showKindBadge = false) {
+  function renderRow(selector, items, visible, showKindBadge = false) {
     const box = $(selector).empty();
     const section = box.closest(".shelf-section");
+
+    if (!visible) {
+      section.addClass("hidden");
+      return;
+    }
+    section.removeClass("hidden");
 
     if (!section.find(".section-head-wrap").length) {
       section.find(".section-heading").wrap('<div class="section-head-wrap"></div>');
@@ -192,7 +217,7 @@ $(function () {
 
     if (!loggedIn) {
       updateStats([]);
-      $(".shelf-top-bar, .shelf-section, #random-pick-result").addClass("hidden");
+      $(".shelf-top-bar, #category-tabs, #rating-chart, .shelf-section, #random-pick-result").addClass("hidden");
       if (!$("#login-gate").length) {
         $("main.container").append(`
           <div id="login-gate" class="login-gate">
@@ -207,18 +232,22 @@ $(function () {
     }
 
     $("#login-gate").addClass("hidden");
-    $(".shelf-top-bar, .shelf-section").removeClass("hidden");
+    $(".shelf-top-bar, #category-tabs").removeClass("hidden");
 
     const all = getShelf();
     updateStats(all);
     const list = getFiltered(all);
 
-    renderRow("#tv-watchlist", list.filter((x) => !x.isAnime && x.type === "TV Show" && x.status === "Watchlist"));
-    renderRow("#tv-watched", list.filter((x) => !x.isAnime && x.type === "TV Show" && x.status === "Watched"));
-    renderRow("#movies-watchlist", list.filter((x) => !x.isAnime && x.type === "Movie" && x.status === "Watchlist"));
-    renderRow("#movies-watched", list.filter((x) => !x.isAnime && x.type === "Movie" && x.status === "Watched"));
-    renderRow("#anime-watchlist", list.filter((x) => x.isAnime && x.status === "Watchlist"), true);
-    renderRow("#anime-watched", list.filter((x) => x.isAnime && x.status === "Watched"), true);
+    const showTv = activeCategory === "all" || activeCategory === "tv";
+    const showMovie = activeCategory === "all" || activeCategory === "movie";
+    const showAnime = activeCategory === "all" || activeCategory === "anime";
+
+    renderRow("#tv-watchlist", list.filter((x) => !x.isAnime && x.type === "TV Show" && x.status === "Watchlist"), showTv);
+    renderRow("#tv-watched", list.filter((x) => !x.isAnime && x.type === "TV Show" && x.status === "Watched"), showTv);
+    renderRow("#movies-watchlist", list.filter((x) => !x.isAnime && x.type === "Movie" && x.status === "Watchlist"), showMovie);
+    renderRow("#movies-watched", list.filter((x) => !x.isAnime && x.type === "Movie" && x.status === "Watched"), showMovie);
+    renderRow("#anime-watchlist", list.filter((x) => x.isAnime && x.status === "Watchlist"), showAnime, true);
+    renderRow("#anime-watched", list.filter((x) => x.isAnime && x.status === "Watched"), showAnime, true);
   }
 
   function getItem(id, type) {
@@ -237,7 +266,6 @@ $(function () {
   function renderSeasonChips(totalSeasons, doneSeason) {
     const box = $("#modal-seasons").empty();
     if (!totalSeasons) return box.html('<span class="muted">Season data unavailable.</span>');
-
     for (let s = 1; s <= totalSeasons; s++) {
       const active = s <= doneSeason ? "active" : "";
       box.append(`<button type="button" class="season-chip ${active}" data-season="${s}" data-total="${totalSeasons}">S${s}</button>`);
@@ -246,7 +274,6 @@ $(function () {
 
   function loadSeasons(tmdbId, doneSeason) {
     if (seasonCache[tmdbId]) return renderSeasonChips(seasonCache[tmdbId], doneSeason);
-
     $("#modal-seasons").html('<span class="muted">Loading seasons...</span>');
     tmdb(`/tv/${tmdbId}`)
       .then((d) => {
@@ -295,8 +322,11 @@ $(function () {
 
         ${seasonHtml}
 
+        <div id="modal-extra-details" class="extra-details hidden"></div>
+
         <div class="modal-actions" style="margin-top: auto; padding-top: 10px;">
           <button type="button" id="modal-toggle-status" class="btn ${statusClass} btn-small" data-next="${nextStatus}">${statusLabel}</button>
+          <button type="button" id="modal-info-btn" class="btn btn-secondary btn-small">Info &amp; Trailer</button>
           <button type="button" id="modal-delete-btn" class="btn btn-delete btn-small">Remove</button>
         </div>
       </div>
@@ -309,6 +339,13 @@ $(function () {
   /* Events */
   $(document).on("click", "#gate-login-btn", () => {
     if (window.openLoginModal) openLoginModal();
+  });
+
+  $("#category-tabs").on("click", ".genre-pill", function () {
+    $("#category-tabs .genre-pill").removeClass("active");
+    $(this).addClass("active");
+    activeCategory = $(this).data("cat");
+    render();
   });
 
   $("#view-toggle-btn").on("click", () => {
@@ -339,6 +376,31 @@ $(function () {
 
   $("#close-book-btn").on("click", () => $("#book-modal").addClass("hidden"));
   $("#book-modal").on("click", function (e) { if (e.target === this) $(this).addClass("hidden"); });
+
+  $("#book-modal-body").on("click", "#modal-info-btn", function () {
+    const item = getItem(activeId, activeType);
+    if (!item) return;
+    const box = $("#modal-extra-details").removeClass("hidden").html('<p class="muted">Loading details...</p>');
+    const mediaType = item.mediaType || (item.type === "TV Show" ? "tv" : "movie");
+
+    tmdb(`/${mediaType}/${item.id}`, { append_to_response: "credits,watch/providers,videos" })
+      .then((d) => {
+        const cast = d.credits?.cast?.slice(0, 4).map((c) => c.name).join(", ") || "N/A";
+        const inProv = d["watch/providers"]?.results?.IN?.flatrate || [];
+        const streaming = inProv.length ? inProv.map((p) => p.provider_name).join(", ") : "Not listed in India";
+        const trailer = (d.videos?.results || []).find((v) => v.site === "YouTube" && (v.type === "Trailer" || v.type === "Teaser"));
+        const trailerHtml = trailer
+          ? `<a href="https://www.youtube.com/watch?v=${trailer.key}" target="_blank" class="btn btn-trailer btn-small" style="align-self:flex-start;">▶ Watch Trailer</a>`
+          : "";
+        box.html(`
+          <p class="modal-overview" style="font-size:13px;">${d.overview || "No overview available."}</p>
+          <p class="modal-meta"><strong>Streaming (IN):</strong> ${streaming}</p>
+          <p class="modal-meta"><strong>Cast:</strong> ${cast}</p>
+          ${trailerHtml}
+        `);
+      })
+      .catch(() => box.html('<p class="muted">Could not load details.</p>'));
+  });
 
   $("#book-modal-body").on("click", ".star-btn", function () {
     const picked = Number($(this).data("star"));

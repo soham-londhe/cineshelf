@@ -6,6 +6,12 @@
   <title>CineShelf - My Shelf</title>
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🎬</text></svg>" />
   <link rel="stylesheet" href="css/style.css" />
+  <meta name="theme-color" content="#16191e" />
+  <meta property="og:title" content="CineShelf – Movie, TV & Anime Tracker" />
+  <meta property="og:description" content="Discover titles, track seasons, and organize your personal Watchlist & Watched shelves." />
+  <meta property="og:type" content="website" />
+  <meta property="og:url" content="https://cineshelf-soham.netlify.app/" />
+  <link rel="manifest" href="manifest.json" />
 </head>
 <body>
 
@@ -46,14 +52,24 @@
           <option value="4">4★ &amp; Up</option>
           <option value="0">Unrated</option>
         </select>
-        <select id="sort-select" class="sort-select">
+         <select id="sort-select" class="sort-select">
           <option value="recent">Recently Added</option>
           <option value="az">A to Z</option>
+          <option value="user-rating">My Rating</option>
+          <option value="tmdb-rating">TMDB Rating</option>
+          <option value="year">Newest Release</option>
         </select>
         <button type="button" id="export-btn" class="btn btn-secondary btn-small">Export Backup</button>
       </div>
     </section>
+<div class="genre-bar" id="category-tabs">
+      <button type="button" class="genre-pill active" data-cat="all">All</button>
+      <button type="button" class="genre-pill" data-cat="movie">Movies</button>
+      <button type="button" class="genre-pill" data-cat="tv">TV Shows</button>
+      <button type="button" class="genre-pill" data-cat="anime">Anime</button>
+    </div>
 
+    <div id="rating-chart" class="rating-chart hidden"></div>
     <div id="random-pick-result" class="random-box hidden"></div>
 
     <section class="shelf-section">
