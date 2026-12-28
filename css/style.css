@@ -85,56 +85,25 @@ ul { list-style: none; }
 .shelf-section { margin: 34px 0 42px; }
 .shelf-section.is-empty { margin: 18px 0; }
 
-.section-head-wrap {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: 14px;
-}
+.section-head-wrap { display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; }
 .section-heading {
-  font-size: 12px;
-  font-weight: 800;
-  text-transform: uppercase;
-  letter-spacing: 0.14em;
-  color: var(--muted);
-  display: flex;
-  align-items: center;
-  gap: 8px;
+  font-size: 12px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.14em;
+  color: var(--muted); display: flex; align-items: center; gap: 8px;
 }
-.section-heading::before {
-  content: "";
-  width: 14px;
-  height: 2px;
-  background: var(--accent);
-  display: inline-block;
-}
+.section-heading::before { content: ""; width: 14px; height: 2px; background: var(--accent); display: inline-block; }
 
 .view-all-btn {
-  background: transparent;
-  border: 1px solid var(--border);
-  color: var(--muted);
-  font-size: 11px;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-  padding: 4px 11px;
-  border-radius: 999px;
-  cursor: pointer;
+  background: transparent; border: 1px solid var(--border); color: var(--muted);
+  font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em;
+  padding: 4px 11px; border-radius: 999px; cursor: pointer;
 }
 .view-all-btn:hover { border-color: var(--accent); color: var(--accent); }
 
 /* Container holding 1 or more shelf ledges */
-.poster-grid {
-  display: flex;
-  flex-direction: column;
-  gap: 28px;
-}
-.poster-grid.empty-row {
-  border-bottom: 1px dashed var(--border);
-  padding: 8px 0 14px;
-}
+.poster-grid { display: flex; flex-direction: column; gap: 28px; }
+.poster-grid.empty-row { border-bottom: 1px dashed var(--border); padding: 8px 0 14px; }
 
-/* Realistic Beveled Wood-Grain Shelf Ledge */
+/* Realistic Beveled Wood-Grain Shelf Ledge + Soft Spotlight Wall-Wash */
 .poster-row,
 .shelf-ledge {
   position: relative;
@@ -142,66 +111,61 @@ ul { list-style: none; }
   align-items: flex-end;
   gap: 18px;
   overflow-x: auto;
-  padding: 18px 12px 0;
-  border-bottom: 12px solid var(--ledge);
+  padding: 26px 12px 0;
+  border-bottom: 14px solid var(--ledge);
   background-image:
-    linear-gradient(180deg, transparent 84%, rgba(0, 0, 0, 0.28) 100%),
+    radial-gradient(ellipse 65% 80% at 50% 0%, rgba(255, 240, 200, 0.09) 0%, transparent 72%),
+    linear-gradient(180deg, transparent 80%, rgba(0, 0, 0, 0.34) 100%),
     repeating-linear-gradient(0deg, transparent, transparent 3px, var(--ledge-grain) 3px, var(--ledge-grain) 4px);
   box-shadow:
     inset 0 -1px 0 var(--ledge-top),
-    0 3px 0 var(--ledge-edge),
-    0 18px 26px -14px var(--ledge-shadow);
+    0 4px 0 var(--ledge-edge),
+    0 22px 30px -12px var(--ledge-shadow);
 }
-
-/* 1px highlight bevel sitting along top edge of the plank */
+body.light .poster-row,
+body.light .shelf-ledge {
+  background-image:
+    radial-gradient(ellipse 65% 80% at 50% 0%, rgba(255, 252, 240, 0.65) 0%, transparent 72%),
+    linear-gradient(180deg, transparent 82%, rgba(90, 68, 40, 0.16) 100%),
+    repeating-linear-gradient(0deg, transparent, transparent 3px, var(--ledge-grain) 3px, var(--ledge-grain) 4px);
+}
 .poster-row::after,
 .shelf-ledge::after {
-  content: "";
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: -1px;
-  height: 1px;
-  background: var(--ledge-top);
-  opacity: 0.85;
-  pointer-events: none;
+  content: ""; position: absolute; left: 0; right: 0; bottom: -1px;
+  height: 1px; background: var(--ledge-top); opacity: 0.85; pointer-events: none;
 }
 
 /* Discover Cards (index.html) */
 .show-card {
-  position: relative;
-  min-width: 178px;
-  max-width: 178px;
-  flex-shrink: 0;
-  background: var(--card);
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  overflow: hidden;
-  display: flex;
-  flex-direction: column;
-  margin-bottom: 2px;
+  position: relative; min-width: 178px; max-width: 178px; flex-shrink: 0;
+  background: var(--card); border: 1px solid var(--border); border-radius: 6px;
+  overflow: hidden; display: flex; flex-direction: column; margin-bottom: 2px;
   box-shadow: 0 10px 18px -6px rgba(0, 0, 0, 0.55);
   transition: transform 0.22s ease, box-shadow 0.22s ease;
 }
 .show-card:hover { transform: translateY(-8px); box-shadow: 0 18px 28px -8px rgba(0, 0, 0, 0.65); }
 
-/* Clean Poster-Only Sleeve (movies.html Cover View) */
+/* Hardcover Poster-Only Sleeve (movies.html Cover View) */
 .sleeve-card {
-  position: relative;
-  width: 148px;
-  min-width: 148px;
-  aspect-ratio: 2 / 3;
-  flex-shrink: 0;
+  position: relative; width: 148px; min-width: 148px; aspect-ratio: 2 / 3; flex-shrink: 0;
   border-radius: 2px 5px 2px 2px;
-  border-left: 5px solid rgba(0, 0, 0, 0.55);
-  overflow: hidden;
-  cursor: pointer;
-  background: var(--input);
-  transform-origin: bottom center;
+  border-left: 7px solid #1e2024;
+  border-right: 3px solid #ddd6c9;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  overflow: hidden; cursor: pointer; background: var(--input); transform-origin: bottom center;
   box-shadow:
-    3px 0 12px rgba(0, 0, 0, 0.45),
-    0 6px 10px -4px rgba(0, 0, 0, 0.65);
+    inset 3px 0 6px rgba(0, 0, 0, 0.5),
+    4px 0 12px rgba(0, 0, 0, 0.45),
+    0 8px 12px -4px rgba(0, 0, 0, 0.6);
   transition: transform 0.22s ease, box-shadow 0.22s ease;
+}
+body.light .sleeve-card {
+  border-left-color: #4f463c;
+  border-right-color: #ece6da;
+  box-shadow:
+    inset 3px 0 6px rgba(0, 0, 0, 0.28),
+    4px 0 10px rgba(45, 35, 22, 0.22),
+    0 8px 12px -4px rgba(45, 35, 22, 0.3);
 }
 .sleeve-card img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .sleeve-card::before {
@@ -220,14 +184,10 @@ ul { list-style: none; }
   background: rgba(14, 16, 20, 0.86); color: var(--accent);
   font-size: 11px; font-weight: 800; padding: 2px 7px; border-radius: 4px; z-index: 3;
 }
-.sleeve-badge.progress {
-  top: auto; bottom: 7px; right: 7px;
-  color: #fff; background: rgba(78, 154, 111, 0.92);
-}
+.sleeve-badge.progress { top: auto; bottom: 7px; right: 7px; color: #fff; background: rgba(78, 154, 111, 0.92); }
 .sleeve-badge.kind {
-  top: 7px; left: 7px; right: auto;
-  color: #f4f1ea; background: rgba(14, 16, 20, 0.82);
-  font-size: 9px; text-transform: uppercase; letter-spacing: 0.04em;
+  top: 7px; left: 7px; right: auto; color: #f4f1ea;
+  background: rgba(14, 16, 20, 0.82); font-size: 9px; text-transform: uppercase; letter-spacing: 0.04em;
 }
 
 .sleeve-overlay {
@@ -243,10 +203,7 @@ ul { list-style: none; }
 /* Criterion-Style Spine View */
 .shelf-ledge.spine-mode { gap: 5px; padding-left: 12px; padding-right: 12px; }
 .book-spine {
-  position: relative;
-  width: 48px;
-  min-width: 48px;
-  height: 238px;
+  position: relative; width: 48px; min-width: 48px; height: 238px;
   border-radius: 2px 2px 0 0;
   border-top: 4px solid rgba(255, 255, 255, 0.14);
   border-left: 1px solid rgba(255, 255, 255, 0.12);
@@ -286,19 +243,15 @@ ul { list-style: none; }
   font-size: 9px; font-weight: 700; letter-spacing: 0.04em; color: inherit; opacity: 0.78;
 }
 
-/* Subtle natural lean on the last book in lightly filled shelves */
-.shelf-ledge.has-lean > .book-spine:last-child {
-  margin-left: 8px;
-  transform: rotate(-5deg);
-}
+.shelf-ledge.has-lean > .book-spine:last-child { margin-left: 8px; transform: rotate(-5deg); }
 
 /* Criterion Collection matte spine colors */
-.cloth-0 { background: #1d1f23; color: #f0eee9; } /* Criterion Black */
-.cloth-1 { background: #e8e3da; color: #1a1c20; } /* Archival Off-White */
-.cloth-2 { background: #2d3e50; color: #f0eee9; } /* Slate Blue */
-.cloth-3 { background: #a85d4e; color: #faf6f0; } /* Muted Terracotta */
-.cloth-4 { background: #43574e; color: #f0eee9; } /* Desaturated Sage */
-.cloth-5 { background: #5a5248; color: #f0eee9; } /* Warm Taupe */
+.cloth-0 { background: #1d1f23; color: #f0eee9; }
+.cloth-1 { background: #e8e3da; color: #1a1c20; }
+.cloth-2 { background: #2d3e50; color: #f0eee9; }
+.cloth-3 { background: #a85d4e; color: #faf6f0; }
+.cloth-4 { background: #43574e; color: #f0eee9; }
+.cloth-5 { background: #5a5248; color: #f0eee9; }
 
 /* Discover Card Internals */
 .poster-wrap { position: relative; aspect-ratio: 2 / 3; background: var(--input); cursor: pointer; overflow: hidden; }
@@ -365,9 +318,35 @@ body.light .modal-overview, body.light .rec-card p { color: #3c3832; }
 .muted { color: var(--muted); font-size: 13px; }
 .hidden { display: none !important; }
 
+/* Mobile Responsive Layout */
 @media (max-width: 650px) {
-  .modal-body { flex-direction: column; }
-  .modal-body > img { width: 140px; height: 210px; }
-  .sleeve-card { width: 124px; min-width: 124px; }
+  .container { width: 94%; }
+  .nav-content { flex-wrap: wrap; gap: 10px; }
+  .logo { font-size: 19px; }
+  .nav-links { width: 100%; justify-content: flex-start; gap: 6px; overflow-x: auto; padding-bottom: 2px; }
+  .nav-links a { font-size: 12px; padding: 6px 10px; white-space: nowrap; }
+
+  .stats-strip { flex-wrap: nowrap; overflow-x: auto; padding-bottom: 4px; }
+  .stat-pill { white-space: nowrap; font-size: 11px; padding: 5px 10px; }
+
+  .shelf-controls { gap: 6px; }
+  #shelf-search { flex: 1 1 100%; }
+  .shelf-controls .btn-small,
+  .shelf-controls .sort-select { font-size: 11px; padding: 6px 9px; }
+
+  .show-card { min-width: 150px; max-width: 150px; }
+  .sleeve-card { width: 120px; min-width: 120px; }
+  .book-spine { width: 42px; min-width: 42px; height: 205px; }
+  .book-spine.tv-spine { width: 50px; min-width: 50px; }
+  .book-spine:nth-child(3n) { height: 218px; }
+  .book-spine:nth-child(4n) { height: 194px; }
+  .spine-title { font-size: 10px; max-height: 125px; }
+
+  .modal { padding: 12px; }
+  .modal-box { padding: 18px; }
+  .modal-body { flex-direction: column; gap: 14px; }
+  .modal-body > img { width: 130px; height: 195px; margin: 0 auto; }
+  .modal-info h2 { font-size: 20px; }
+  .random-box-content { flex-wrap: wrap; }
   .rec-grid { grid-template-columns: repeat(2, 1fr); }
 }

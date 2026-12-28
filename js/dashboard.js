@@ -26,13 +26,14 @@ function detectAnime(r) {
 $(function () {
   let movies = [];
   let shows = [];
+  let anime = [];
   let recs = [];
   let activeItem = null;
 
-  function format(r, forcedType) {
+  function format(r, forcedType, forceAnime = false) {
     const mediaType = forcedType || r.media_type;
     const date = r.release_date || r.first_air_date || "";
-    const isAnime = detectAnime(r);
+    const isAnime = forceAnime || detectAnime(r);
     return {
       id: r.id,
       mediaType,
@@ -41,6 +42,7 @@ $(function () {
       title: r.title || r.name || "Untitled",
       year: date ? date.slice(0, 4) : "N/A",
       rating: r.vote_average ? r.vote_average.toFixed(1) : "N/A",
+      popularity: r.popularity || 0,
       poster: r.poster_path ? IMG + r.poster_path : "",
       overview: r.overview || "No overview available."
     };
@@ -56,7 +58,7 @@ $(function () {
 
     list.forEach((item, i) => {
       const saved = window.isLoggedIn && isLoggedIn() ? findOnShelf(item.id, item.type) : null;
-      const badgeText = item.isAnime ? (item.mediaType === "tv" ? "Anime TV" : "Anime Film") : item.type;
+      const badgeText = item.isAnime ? (item.mediaType === "tv" ? "Series" : "Film") : item.type;
       const img = item.poster
         ? `<img src="${item.poster}" alt="${item.title}">`
         : `<div class="no-poster">${item.title}</div>`;
@@ -87,11 +89,29 @@ $(function () {
   function refresh() {
     showRow("#movies-discover", movies, "movie");
     showRow("#tv-discover", shows, "tv");
+    showRow("#anime-discover", anime, "anime");
+  }
+
+  function loadAnime(mGenre = null, tvGenre = null) {
+    const mWith = mGenre && mGenre !== 16 ? `16,${mGenre}` : "16";
+    const tvWith = tvGenre && tvGenre !== 16 ? `16,${tvGenre}` : "16";
+
+    Promise.all([
+      tmdb("/discover/tv", { with_genres: tvWith, with_original_language: "ja", sort_by: "popularity.desc" }),
+      tmdb("/discover/movie", { with_genres: mWith, with_original_language: "ja", sort_by: "popularity.desc" })
+    ])
+      .then(([tvRes, mRes]) => {
+        const tvList = (tvRes.results || []).map((x) => format(x, "tv", true));
+        const mList = (mRes.results || []).map((x) => format(x, "movie", true));
+        anime = [...tvList, ...mList].sort((a, b) => b.popularity - a.popularity).slice(0, 20);
+        showRow("#anime-discover", anime, "anime");
+      })
+      .catch(() => showLoadError("#anime-discover"));
   }
 
   function loadTrending() {
     $("#feed-status").text("Trending This Week");
-    $("#movies-discover, #tv-discover").html('<p class="muted">Loading...</p>');
+    $("#movies-discover, #tv-discover, #anime-discover").html('<p class="muted">Loading...</p>');
 
     tmdb("/trending/movie/week")
       .then((d) => { movies = (d.results || []).map((x) => format(x, "movie")); showRow("#movies-discover", movies, "movie"); })
@@ -100,13 +120,15 @@ $(function () {
     tmdb("/trending/tv/week")
       .then((d) => { shows = (d.results || []).map((x) => format(x, "tv")); showRow("#tv-discover", shows, "tv"); })
       .catch(() => showLoadError("#tv-discover"));
+
+    loadAnime();
   }
 
   function loadGenre(key) {
     if (key === "all") return loadTrending();
     const [label, mId, tvId] = GENRES[key];
     $("#feed-status").text(`Popular ${label}`);
-    $("#movies-discover, #tv-discover").html('<p class="muted">Loading...</p>');
+    $("#movies-discover, #tv-discover, #anime-discover").html('<p class="muted">Loading...</p>');
 
     tmdb("/discover/movie", { with_genres: mId, sort_by: "popularity.desc" })
       .then((d) => { movies = (d.results || []).map((x) => format(x, "movie")); showRow("#movies-discover", movies, "movie"); })
@@ -115,6 +137,8 @@ $(function () {
     tmdb("/discover/tv", { with_genres: tvId, sort_by: "popularity.desc" })
       .then((d) => { shows = (d.results || []).map((x) => format(x, "tv")); showRow("#tv-discover", shows, "tv"); })
       .catch(() => showLoadError("#tv-discover"));
+
+    loadAnime(mId, tvId);
   }
 
   function search() {
@@ -123,16 +147,23 @@ $(function () {
 
     $(".genre-pill").removeClass("active");
     $("#feed-status").text(`Search results for "${q}"`);
-    $("#movies-discover, #tv-discover").html('<p class="muted">Searching...</p>');
+    $("#movies-discover, #tv-discover, #anime-discover").html('<p class="muted">Searching...</p>');
 
     tmdb("/search/multi", { query: q })
       .then((d) => {
         const res = d.results || [];
-        movies = res.filter((x) => x.media_type === "movie").map((x) => format(x, "movie"));
-        shows = res.filter((x) => x.media_type === "tv").map((x) => format(x, "tv"));
+        movies = res.filter((x) => x.media_type === "movie" && !detectAnime(x)).map((x) => format(x, "movie"));
+        shows = res.filter((x) => x.media_type === "tv" && !detectAnime(x)).map((x) => format(x, "tv"));
+        anime = res
+          .filter((x) => (x.media_type === "movie" || x.media_type === "tv") && detectAnime(x))
+          .map((x) => format(x, x.media_type, true));
         refresh();
       })
-      .catch(() => { showLoadError("#movies-discover"); showLoadError("#tv-discover"); });
+      .catch(() => {
+        showLoadError("#movies-discover");
+        showLoadError("#tv-discover");
+        showLoadError("#anime-discover");
+      });
   }
 
   function openModal(item) {
@@ -193,7 +224,11 @@ $(function () {
       });
   }
 
-  const pick = (el) => ($(el).data("list") === "tv" ? shows : movies)[$(el).data("i")];
+  const pick = (el) => {
+    const listName = $(el).data("list");
+    const list = listName === "tv" ? shows : listName === "anime" ? anime : movies;
+    return list[$(el).data("i")];
+  };
 
   $("#genreBar").on("click", ".genre-pill", function () {
     $(".genre-pill").removeClass("active");
@@ -211,7 +246,7 @@ $(function () {
     loadTrending();
   });
 
-  $("#movies-discover, #tv-discover").on("click", ".add-btn", function () {
+  $("#movies-discover, #tv-discover, #anime-discover").on("click", ".add-btn", function () {
     if (window.isLoggedIn && !isLoggedIn()) return openLoginModal();
     const status = $(this).data("status");
     addToShelf({ ...pick(this), status });
@@ -219,7 +254,7 @@ $(function () {
     showToast("Saved to " + status + "!");
   });
 
-  $("#movies-discover, #tv-discover").on("click", ".open-detail", function () {
+  $("#movies-discover, #tv-discover, #anime-discover").on("click", ".open-detail", function () {
     openModal(pick(this));
   });
 

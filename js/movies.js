@@ -451,25 +451,6 @@ $(function () {
     showToast("Backup exported!");
   });
 
-  $("#import-btn").on("click", () => $("#import-file").click());
-  $("#import-file").on("change", function () {
-    const file = this.files[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = (e) => {
-      try {
-        const data = JSON.parse(e.target.result);
-        if (!Array.isArray(data)) throw new Error();
-        saveShelf(data);
-        render();
-        showToast("Backup imported!");
-      } catch {
-        showToast("Invalid JSON file");
-      }
-    };
-    reader.readAsText(file);
-  });
-
   $(document).on("keydown", (e) => {
     if (e.key === "Escape") $("#book-modal, #bulk-modal").addClass("hidden");
   });

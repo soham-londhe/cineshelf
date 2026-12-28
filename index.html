@@ -26,7 +26,7 @@
   <main class="container">
     <section class="search-hero">
       <div class="search-bar">
-        <input type="text" id="web-search-input" placeholder="Search movies &amp; TV shows on TMDB..." />
+        <input type="text" id="web-search-input" placeholder="Search movies, TV shows &amp; anime on TMDB..." />
         <button type="button" id="web-search-btn" class="btn btn-primary">Search</button>
         <button type="button" id="trending-btn" class="btn btn-secondary">Trending</button>
       </div>
@@ -52,6 +52,11 @@
       <h2 class="section-heading">TV Shows</h2>
       <div id="tv-discover" class="poster-row"></div>
     </section>
+
+    <section class="shelf-section">
+      <h2 class="section-heading">Anime</h2>
+      <div id="anime-discover" class="poster-row"></div>
+    </section>
   </main>
 
   <div id="detail-modal" class="modal hidden">
@@ -67,7 +72,7 @@
     </div>
   </footer>
 
-<script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
+  <script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="js/config.js"></script>
   <script src="js/storage.js"></script>
