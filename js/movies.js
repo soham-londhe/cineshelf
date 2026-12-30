@@ -18,25 +18,25 @@ function detectAnime(r) {
   return hasAnim && r.original_language === "ja";
 }
 
-function formatStars(val) {
-  const n = Number(val) || 0;
-  return Number.isInteger(n) ? String(n) : n.toFixed(1);
-}
-
-function formatHours(mins) {
+// TV Time style: "2m 26d 21h"
+function formatDuration(mins) {
   if (!mins || mins <= 0) return "0h";
-  const h = Math.floor(mins / 60);
-  const m = Math.round(mins % 60);
-  return h >= 100 ? `${h}h` : `${h}h ${m}m`;
+  const totalH = Math.floor(mins / 60);
+  const months = Math.floor(totalH / (24 * 30));
+  const days = Math.floor((totalH % (24 * 30)) / 24);
+  const hours = totalH % 24;
+  if (months > 0) return `${months}m ${days}d ${hours}h`;
+  if (days > 0) return `${days}d ${hours}h`;
+  return `${hours}h ${Math.round(mins % 60)}m`;
 }
 
 $(function () {
   let viewMode = localStorage.getItem(VIEW_KEY) || "cover";
   let activeCategory = "all";
   let activeStatsTab = "all";
-  let activeStatsYear = "all";
   let activeId = null;
   let activeType = null;
+  let fetchingBatch = false;
   const seasonCache = {};
   const expandedRows = {};
   const logoCache = JSON.parse(localStorage.getItem(LOGO_KEY) || "{}");
@@ -70,29 +70,18 @@ $(function () {
     </div>
 
     <div id="stats-modal" class="modal hidden">
-      <div class="modal-box" style="max-width: 720px;">
+      <div class="modal-box" style="max-width: 660px;">
         <button type="button" id="close-stats-btn" class="modal-close">&times;</button>
         <div class="stats-header">
-          <h2 style="font-family: Georgia, serif;">Wrapped &amp; Stats</h2>
-          <select id="stats-year-select" class="sort-select"></select>
+          <h2 style="font-family: Georgia, serif;">Stats &amp; Time</h2>
         </div>
-        <div class="genre-bar" id="stats-tabs" style="padding: 4px 0 8px;">
+        <div class="genre-bar" id="stats-tabs" style="padding: 2px 0 8px;">
           <button type="button" class="genre-pill active" data-stab="all">All</button>
           <button type="button" class="genre-pill" data-stab="movie">Movies</button>
           <button type="button" class="genre-pill" data-stab="tv">TV Shows</button>
           <button type="button" class="genre-pill" data-stab="anime">Anime</button>
         </div>
-        <p id="stats-sync-msg" class="muted"></p>
         <div id="stats-modal-body"></div>
-      </div>
-    </div>
-
-    <div id="upcoming-modal" class="modal hidden">
-      <div class="modal-box" style="max-width: 620px;">
-        <button type="button" id="close-upcoming-btn" class="modal-close">&times;</button>
-        <h2 style="font-family: Georgia, serif; margin-bottom: 4px;">Upcoming Releases</h2>
-        <p id="upcoming-msg" class="muted">Checking next episodes and release dates...</p>
-        <div id="upcoming-list" class="upcoming-list"></div>
       </div>
     </div>
 
@@ -159,11 +148,9 @@ $(function () {
       .finally(() => logoPending.delete(k));
   }
 
-  async function ensureMeta(item, forceRefresh = false) {
+  async function ensureMeta(item) {
     const k = metaKeyFor(item);
-    const existing = metaCache[k];
-    const stale = !existing || (forceRefresh && Date.now() - (existing.checkedAt || 0) > 86400000);
-    if (!stale || metaPending.has(k)) return existing;
+    if (metaCache[k] || metaPending.has(k)) return metaCache[k];
 
     metaPending.add(k);
     const mType = item.mediaType || (item.type === "TV Show" ? "tv" : "movie");
@@ -174,44 +161,20 @@ $(function () {
         logo: p.logo_path ? IMG_SMALL + p.logo_path : ""
       }));
       const avgEp = (d.episode_run_time && d.episode_run_time[0]) || d.last_episode_to_air?.runtime || (item.isAnime ? 24 : 42);
-      const today = new Date().toISOString().slice(0, 10);
-      let nextAirDate = "";
-      let nextAirLabel = "";
-
-      if (mType === "tv" && d.next_episode_to_air?.air_date && d.next_episode_to_air.air_date >= today) {
-        nextAirDate = d.next_episode_to_air.air_date;
-        const ep = d.next_episode_to_air;
-        nextAirLabel = `S${ep.season_number}E${ep.episode_number}${ep.name ? ` • ${ep.name}` : ""}`;
-      } else if (mType === "movie" && d.release_date && d.release_date >= today) {
-        nextAirDate = d.release_date;
-        nextAirLabel = "Theatrical Release";
-      }
 
       metaCache[k] = {
-        runtime: mType === "movie" ? (d.runtime || 110) : avgEp,
+        runtime: mType === "movie" ? (d.runtime || 0) : avgEp,
         episodes: mType === "tv" ? (d.number_of_episodes || 0) : 1,
         genres: (d.genres || []).map((g) => g.name),
-        providers: flatrate,
-        nextAirDate,
-        nextAirLabel,
-        checkedAt: Date.now()
+        providers: flatrate
       };
       saveMetaCache();
       return metaCache[k];
     } catch {
-      return existing || null;
+      return null;
     } finally {
       metaPending.delete(k);
     }
-  }
-
-  function warmProvidersForVisible(list) {
-    const missing = list.filter((item) => !metaCache[metaKeyFor(item)]).slice(0, 12);
-    if (!missing.length) return;
-    Promise.all(missing.map((item) => ensureMeta(item))).then(() => {
-      refreshProviderFilter(activeList());
-      if (viewMode === "cover") render();
-    });
   }
 
   function refreshProviderFilter(list) {
@@ -222,12 +185,12 @@ $(function () {
       (metaCache[metaKeyFor(item)]?.providers || []).forEach((p) => names.add(p.name));
     });
     const sorted = [...names].sort((a, b) => a.localeCompare(b));
-    sel.html('<option value="all">All Platforms</option>' + sorted.map((n) => `<option value="${n}">${n}</option>`).join(""));
+    sel.html('<option value="all">Platform</option>' + sorted.map((n) => `<option value="${n}">${n}</option>`).join(""));
     sel.val(names.has(current) ? current : "all");
   }
 
   function updateViewBtn() {
-    $("#view-toggle-btn").text(viewMode === "spine" ? "🖼️ Cover View" : "📚 Spine View");
+    $("#view-toggle-btn").text(viewMode === "spine" ? "🖼️ Cover" : "📚 Spine");
   }
 
   function updateClearBtn() {
@@ -255,44 +218,22 @@ $(function () {
     return Math.max(2, Math.floor((width - 24 + gap) / (cardW + gap)));
   }
 
-  function updateStats(list) {
-    const watched = list.filter((x) => x.status === "Watched").length;
+  function updateHeaderCounts(list) {
     const movies = list.filter((x) => !x.isAnime && x.type === "Movie").length;
     const tv = list.filter((x) => !x.isAnime && x.type === "TV Show").length;
     const anime = list.filter((x) => x.isAnime).length;
+    const watched = list.filter((x) => x.status === "Watched").length;
     const rated = list.filter((x) => Number(x.userStars) > 0);
     const avg = rated.length
       ? (rated.reduce((sum, x) => sum + Number(x.userStars), 0) / rated.length).toFixed(1) + "★"
       : "—";
 
-    $("#total-count").text(list.length);
-    $("#watched-count").text(watched);
-    $("#watchlist-count").text(list.length - watched);
-    $("#movies-count").text(movies);
-    $("#tv-count").text(tv);
-    $("#anime-count").text(anime);
-    $("#avg-rating").text(avg);
-
-    const chart = $("#rating-chart");
-    if (!rated.length) return chart.addClass("hidden");
-    const buckets = [
-      { label: "5★", fn: (s) => s === 5 },
-      { label: "4–4.5", fn: (s) => s >= 4 && s < 5 },
-      { label: "3–3.5", fn: (s) => s >= 3 && s < 4 },
-      { label: "2–2.5", fn: (s) => s >= 2 && s < 3 },
-      { label: "≤1.5", fn: (s) => s > 0 && s < 2 }
-    ];
-    const counts = buckets.map((b) => rated.filter((x) => b.fn(Number(x.userStars))).length);
-    const max = Math.max(...counts, 1);
-    chart.removeClass("hidden").html(
-      buckets.map((b, i) => `
-        <div class="rating-bar-item">
-          <div class="rating-bar-track">
-            <div class="rating-bar-fill" style="height:${Math.round((counts[i] / max) * 100)}%"></div>
-          </div>
-          <span class="rating-bar-label">${b.label} (${counts[i]})</span>
-        </div>
-      `).join("")
+    $("#tab-all-count").text(`(${list.length})`);
+    $("#tab-movie-count").text(`(${movies})`);
+    $("#tab-tv-count").text(`(${tv})`);
+    $("#tab-anime-count").text(`(${anime})`);
+    $("#shelf-summary-line").text(
+      `${watched} watched · ${list.length - watched} watchlist · Avg rating: ${avg}`
     );
   }
 
@@ -308,9 +249,8 @@ $(function () {
         const listProvs = metaCache[metaKeyFor(item)]?.providers || [];
         if (!listProvs.some((p) => p.name === prov)) return false;
       }
-      const stars = Number(item.userStars) || 0;
+      const stars = Math.round(Number(item.userStars) || 0);
       if (minRate === "5" && stars !== 5) return false;
-      if (minRate === "4.5" && stars < 4.5) return false;
       if (minRate === "4" && stars < 4) return false;
       if (minRate === "3" && stars < 3) return false;
       if (minRate === "0" && stars > 0) return false;
@@ -326,10 +266,10 @@ $(function () {
 
   function buildCoverCard(item, showKindBadge) {
     const img = item.poster
-      ? `<img src="${item.poster}" alt="${item.title}">`
+      ? `<img src="${item.poster}" alt="${item.title}" loading="lazy">`
       : `<div class="no-poster">${item.title}</div>`;
-    const stars = Number(item.userStars) || 0;
-    const starBadge = stars ? `<span class="sleeve-badge">★ ${formatStars(stars)}</span>` : "";
+    const stars = Math.round(Number(item.userStars) || 0);
+    const starBadge = stars ? `<span class="sleeve-badge">★ ${stars}</span>` : "";
     const kindBadge = showKindBadge
       ? `<span class="sleeve-badge kind">${item.type === "TV Show" ? "Series" : "Film"}</span>`
       : "";
@@ -351,7 +291,7 @@ $(function () {
         ${tvProg}
         <div class="sleeve-overlay">
           <p class="sleeve-overlay-title">${item.title}</p>
-          <p class="sleeve-overlay-meta">${item.year}${stars ? ` • ★ ${formatStars(stars)}` : ""}</p>
+          <p class="sleeve-overlay-meta">${item.year}${stars ? ` • ★ ${stars}` : ""}</p>
         </div>
       </div>
     `;
@@ -405,14 +345,13 @@ $(function () {
       section.addClass("hidden");
       return 0;
     }
-    section.removeClass("hidden is-empty");
+    section.removeClass("hidden");
 
     if (!section.find(".section-head-wrap").length) {
       section.find(".section-heading").wrap('<div class="section-head-wrap"></div>');
     }
     const headWrap = section.find(".section-head-wrap");
     headWrap.find(".view-all-btn").remove();
-    box.removeClass("empty-row");
 
     const isSpine = viewMode === "spine";
     const isExpanded = Boolean(expandedRows[selector]);
@@ -440,7 +379,7 @@ $(function () {
 
     const pub = window.publicShelfState;
     if (pub && pub.notFound) {
-      $(".shelf-top-bar, #category-tabs, #rating-chart, .shelf-section, #random-pick-result").addClass("hidden");
+      $(".shelf-top-bar, .shelf-section, #random-pick-result").addClass("hidden");
       $("#public-banner").removeClass("hidden").html(`
         <span>No public shelf found for <strong>@${pub.username}</strong>.</span>
         <a href="movies.html" class="btn btn-secondary btn-small">Go to My Shelf</a>
@@ -462,8 +401,7 @@ $(function () {
 
     const loggedIn = window.isLoggedIn && isLoggedIn();
     if (!readOnly && !loggedIn) {
-      updateStats([]);
-      $(".shelf-top-bar, #category-tabs, #rating-chart, .shelf-section, #random-pick-result, #empty-shelf-msg").addClass("hidden");
+      $(".shelf-top-bar, .shelf-section, #random-pick-result, #empty-shelf-msg").addClass("hidden");
       if (!$("#login-gate").length) {
         $("main.container").append(`
           <div id="login-gate" class="login-gate">
@@ -478,11 +416,11 @@ $(function () {
     }
 
     $("#login-gate").addClass("hidden");
-    $(".shelf-top-bar, #category-tabs").removeClass("hidden");
+    $(".shelf-top-bar").removeClass("hidden");
 
     const all = activeList();
     refreshProviderFilter(all);
-    updateStats(all);
+    updateHeaderCounts(all);
     const list = getFiltered(all);
 
     const showTv = activeCategory === "all" || activeCategory === "tv";
@@ -502,13 +440,11 @@ $(function () {
         $("main.container").append('<p id="empty-shelf-msg" class="muted" style="text-align:center; padding:50px 0;"></p>');
       }
       $("#empty-shelf-msg")
-        .text(all.length ? "No titles match your current filters." : "Your shelf is empty. Add titles from Discover or + Bulk Add!")
+        .text(all.length ? "No titles match your current filters." : "Your shelf is empty. Add titles from Discover or + Add!")
         .removeClass("hidden");
     } else {
       $("#empty-shelf-msg").addClass("hidden");
     }
-
-    warmProvidersForVisible(all);
   }
 
   function getItem(id, type) {
@@ -526,26 +462,23 @@ $(function () {
   }
 
   function buildStarPickerHtml(stars, readOnly) {
-    const val = Number(stars) || 0;
-    const html = [1, 2, 3, 4, 5].map((n) => {
-      const cls = val >= n ? "full" : val >= n - 0.5 ? "half" : "";
-      const hits = readOnly ? "" : `
-        <button type="button" class="star-hit left" data-star="${n - 0.5}" title="${n - 0.5}★"></button>
-        <button type="button" class="star-hit right" data-star="${n}" title="${n}★"></button>
-      `;
-      return `<span class="star-wrap"><span class="star-glyph ${cls}">★</span>${hits}</span>`;
-    }).join("");
-    return `${html}<span class="star-readout">${val ? formatStars(val) + "★" : "Unrated"}</span>`;
+    const val = Math.round(Number(stars) || 0);
+    const html = [1, 2, 3, 4, 5].map((n) =>
+      `<button type="button" class="star-btn ${n <= val ? "active" : ""}" data-star="${n}" ${readOnly ? "disabled" : ""}>★</button>`
+    ).join("");
+    return `${html}<span class="star-readout">${val ? val + "★" : "Unrated"}</span>`;
   }
 
-  function renderSeasonChips(totalSeasons, doneSeason) {
+  function renderSeasonChips(seasons, doneSeason) {
     const box = $("#modal-seasons").empty();
-    if (!totalSeasons) return box.html('<span class="muted">Season data unavailable.</span>');
+    if (!seasons || !seasons.length) return box.html('<span class="muted">Season data unavailable.</span>');
     const ro = isPublicMode() ? "disabled" : "";
-    for (let s = 1; s <= totalSeasons; s++) {
-      const active = s <= doneSeason ? "active" : "";
-      box.append(`<button type="button" class="season-chip ${active}" data-season="${s}" data-total="${totalSeasons}" ${ro}>S${s}</button>`);
-    }
+    const total = seasons.length;
+    seasons.forEach((s) => {
+      const active = s.num <= doneSeason ? "active" : "";
+      const yr = s.year ? `<span class="season-year">${s.year}</span>` : "";
+      box.append(`<button type="button" class="season-chip ${active}" data-season="${s.num}" data-total="${total}" ${ro}><span>S${s.num}</span>${yr}</button>`);
+    });
   }
 
   function loadSeasons(tmdbId, doneSeason) {
@@ -553,7 +486,12 @@ $(function () {
     $("#modal-seasons").html('<span class="muted">Loading seasons...</span>');
     tmdb(`/tv/${tmdbId}`)
       .then((d) => {
-        const realSeasons = (d.seasons || []).filter((s) => s.season_number > 0).length;
+        const realSeasons = (d.seasons || [])
+          .filter((s) => s.season_number > 0)
+          .map((s) => ({
+            num: s.season_number,
+            year: s.air_date ? s.air_date.slice(0, 4) : ""
+          }));
         seasonCache[tmdbId] = realSeasons;
         if (String(activeId) === String(tmdbId)) renderSeasonChips(realSeasons, doneSeason);
       })
@@ -612,130 +550,166 @@ $(function () {
     if (item.type === "TV Show") loadSeasons(item.id, Number(item.season) || 0);
   }
 
-  /* Wrapped / Year-in-Review Stats (separate All / Movies / TV / Anime) */
-  function populateStatsYears(list) {
-    const years = new Set([new Date().getFullYear().toString()]);
-    list.forEach((x) => {
-      if (x.updatedAt && /^\d{4}/.test(x.updatedAt)) years.add(x.updatedAt.slice(0, 4));
-    });
-    const sorted = [...years].sort((a, b) => Number(b) - Number(a));
-    $("#stats-year-select").html(
-      '<option value="all">All Time</option>' + sorted.map((y) => `<option value="${y}">${y}</option>`).join("")
-    );
-    $("#stats-year-select").val(activeStatsYear);
-  }
-
+  /* TV Time-Style Stats Modal (Instant + Safe Batch Sync) */
   function renderStatsModal() {
-    let base = activeList();
-    if (activeStatsYear !== "all") {
-      base = base.filter((x) => (x.updatedAt || "").startsWith(activeStatsYear));
+    const all = activeList();
+    let list = all;
+    let heroTitle = "Time spent watching everything";
+    let heroClass = "";
+    let countLabel = "Titles watched";
+
+    if (activeStatsTab === "movie") {
+      list = all.filter((x) => !x.isAnime && x.type === "Movie");
+      heroTitle = "Time spent watching Movies";
+      heroClass = "movie-grad";
+      countLabel = "Movies watched";
+    } else if (activeStatsTab === "tv") {
+      list = all.filter((x) => !x.isAnime && x.type === "TV Show");
+      heroTitle = "Time spent watching TV";
+      heroClass = "tv-grad";
+      countLabel = "Episodes watched";
+    } else if (activeStatsTab === "anime") {
+      list = all.filter((x) => x.isAnime);
+      heroTitle = "Time spent watching Anime";
+      heroClass = "anime-grad";
+      countLabel = "Anime watched";
     }
 
-    if (activeStatsTab === "movie") base = base.filter((x) => !x.isAnime && x.type === "Movie");
-    if (activeStatsTab === "tv") base = base.filter((x) => !x.isAnime && x.type === "TV Show");
-    if (activeStatsTab === "anime") base = base.filter((x) => x.isAnime);
-
-    const watched = base.filter((x) => x.status === "Watched");
-    const watchlist = base.filter((x) => x.status === "Watchlist");
-    const rated = base.filter((x) => Number(x.userStars) > 0);
-    const avg = rated.length ? (rated.reduce((s, x) => s + Number(x.userStars), 0) / rated.length).toFixed(2) + "★" : "—";
-    const highest = [...rated].sort((a, b) => Number(b.userStars) - Number(a.userStars))[0];
+    const watched = list.filter((x) => x.status === "Watched");
+    const watchlist = list.filter((x) => x.status === "Watchlist");
+    const cachedWatched = watched.filter((x) => metaCache[metaKeyFor(x)]);
+    const missingCount = watched.length - cachedWatched.length;
 
     let totalMins = 0;
-    let seasonsTotal = 0;
+    let totalEpisodes = 0;
+    let seasonsLogged = 0;
     const genreCounts = {};
 
-    watched.forEach((item) => {
+    cachedWatched.forEach((item) => {
       const m = metaCache[metaKeyFor(item)];
-      if (item.type === "Movie") totalMins += m?.runtime || 110;
-      else totalMins += (m?.runtime || (item.isAnime ? 24 : 42)) * (m?.episodes || 10);
-      if (item.type === "TV Show") seasonsTotal += Number(item.season) || 0;
-      (m?.genres || []).forEach((g) => { genreCounts[g] = (genreCounts[g] || 0) + 1; });
+      if (item.type === "Movie") {
+        totalMins += m.runtime || 0;
+      } else {
+        const eps = m.episodes || 0;
+        totalEpisodes += eps;
+        totalMins += (m.runtime || (item.isAnime ? 24 : 42)) * eps;
+      }
+      (m.genres || []).forEach((g) => { genreCounts[g] = (genreCounts[g] || 0) + 1; });
     });
+    watched.forEach((x) => { if (x.type === "TV Show") seasonsLogged += Number(x.season) || 0; });
 
-    const topGenres = Object.entries(genreCounts).sort((a, b) => b[1] - a[1]).slice(0, 5);
-    let extraCard = "";
-    if (activeStatsTab === "tv") {
-      extraCard = `<div class="stat-card"><span class="stat-card-label">Seasons Logged</span><span class="stat-card-val">${seasonsTotal}</span></div>`;
-    } else if (activeStatsTab === "anime") {
-      const films = base.filter((x) => x.type === "Movie").length;
-      const series = base.filter((x) => x.type === "TV Show").length;
-      extraCard = `<div class="stat-card"><span class="stat-card-label">Films / Series</span><span class="stat-card-val">${films} / ${series}</span></div>`;
-    }
+    const heroRightVal = activeStatsTab === "tv"
+      ? (totalEpisodes > 0 ? totalEpisodes.toLocaleString() : watched.length.toLocaleString())
+      : watched.length.toLocaleString();
+    const heroRightLbl = activeStatsTab === "tv" && totalEpisodes > 0 ? countLabel : "Watched titles";
+
+    const rated = list.filter((x) => Math.round(Number(x.userStars) || 0) > 0);
+    const myAvg = rated.length ? (rated.reduce((s, x) => s + Math.round(Number(x.userStars)), 0) / rated.length).toFixed(1) + "★" : "—";
+    const tmdbRated = list.filter((x) => !isNaN(Number(x.rating)));
+    const tmdbAvg = tmdbRated.length ? (tmdbRated.reduce((s, x) => s + Number(x.rating), 0) / tmdbRated.length).toFixed(1) : "—";
+
+    const topSource = rated.length ? rated : tmdbRated;
+    const topLabel = rated.length ? "Your Highest Rated" : "Top TMDB Rated on Shelf";
+    const top3 = [...topSource]
+      .sort((a, b) => (rated.length ? Number(b.userStars) - Number(a.userStars) : Number(b.rating) - Number(a.rating)))
+      .slice(0, 3);
+
+    const decades = { "2020s": 0, "2010s": 0, "2000s": 0, "Pre-2000": 0 };
+    list.forEach((x) => {
+      const y = Number(x.year);
+      if (!y) return;
+      if (y >= 2020) decades["2020s"]++;
+      else if (y >= 2010) decades["2010s"]++;
+      else if (y >= 2000) decades["2000s"]++;
+      else decades["Pre-2000"]++;
+    });
+    const maxDecade = Math.max(...Object.values(decades), 1);
+
+    const topGenres = Object.entries(genreCounts).sort((a, b) => b[1] - a[1]).slice(0, 6);
+
+    const extraCard = activeStatsTab === "anime"
+      ? `<div class="stat-card"><span class="stat-card-label">Films / Series</span><span class="stat-card-val">${list.filter((x) => x.type === "Movie").length} / ${list.filter((x) => x.type === "TV Show").length}</span></div>`
+      : activeStatsTab === "tv"
+      ? `<div class="stat-card"><span class="stat-card-label">Seasons Logged</span><span class="stat-card-val">${seasonsLogged}</span></div>`
+      : `<div class="stat-card"><span class="stat-card-label">Watchlist</span><span class="stat-card-val">${watchlist.length}</span></div>`;
+
+    const syncBar = missingCount > 0
+      ? `<div class="stats-sync-bar">
+           <span class="muted" style="font-size:12px;">${cachedWatched.length} / ${watched.length} watched synced for watch time &amp; genres</span>
+           <button type="button" id="stats-load-more-btn" class="btn btn-primary btn-small" ${fetchingBatch ? "disabled" : ""}>
+             ${fetchingBatch ? "Loading..." : `Load +25 More`}
+           </button>
+         </div>`
+      : `<div class="stats-sync-bar"><span class="muted" style="font-size:12px;">All ${watched.length} watched titles synced ✓</span></div>`;
 
     $("#stats-modal-body").html(`
+      <div class="hero-stat-card ${heroClass}">
+        <p class="hero-stat-title">${heroTitle}</p>
+        <div class="hero-stat-metrics">
+          <div>
+            <p class="hero-metric-val">${formatDuration(totalMins)}</p>
+            <p class="hero-metric-lbl">${cachedWatched.length ? "Time spent (synced)" : "Tap Load +25 below"}</p>
+          </div>
+          <div>
+            <p class="hero-metric-val">${heroRightVal}</p>
+            <p class="hero-metric-lbl">${heroRightLbl}</p>
+          </div>
+        </div>
+      </div>
+
       <div class="stats-grid">
-        <div class="stat-card"><span class="stat-card-label">Watched</span><span class="stat-card-val">${watched.length}</span><span class="stat-card-sub">${watchlist.length} in Watchlist</span></div>
-        <div class="stat-card"><span class="stat-card-label">Watch Time</span><span class="stat-card-val">${formatHours(totalMins)}</span><span class="stat-card-sub">from watched titles</span></div>
-        <div class="stat-card"><span class="stat-card-label">Avg Rating</span><span class="stat-card-val">${avg}</span><span class="stat-card-sub">${rated.length} rated</span></div>
+        <div class="stat-card"><span class="stat-card-label">My Avg Rating</span><span class="stat-card-val">${myAvg}</span><span class="stat-card-sub">${rated.length} rated</span></div>
+        <div class="stat-card"><span class="stat-card-label">TMDB Avg</span><span class="stat-card-val">${tmdbAvg}</span><span class="stat-card-sub">${list.length} titles</span></div>
         ${extraCard}
       </div>
-      ${highest ? `<p class="muted" style="margin-bottom:10px;"><strong>Highest Rated:</strong> ${highest.title} (${formatStars(highest.userStars)}★)</p>` : ""}
+
+      <div style="margin-bottom:14px;">
+        <p class="modal-label">Release Eras</p>
+        <div class="decade-bars">
+          ${Object.entries(decades).map(([lbl, cnt]) => `
+            <div class="decade-row">
+              <span class="decade-lbl">${lbl}</span>
+              <div class="decade-track"><div class="decade-fill" style="width:${Math.round((cnt / maxDecade) * 100)}%"></div></div>
+              <span class="decade-cnt">${cnt}</span>
+            </div>
+          `).join("")}
+        </div>
+      </div>
+
+      ${top3.length ? `
+        <div style="margin-bottom:14px;">
+          <p class="modal-label">${topLabel}</p>
+          <div class="top-list">
+            ${top3.map((x) => `
+              <div class="top-list-row">
+                <span>${x.title} <span class="muted">(${x.year})</span></span>
+                <strong style="color:var(--accent);">★ ${rated.length ? Math.round(Number(x.userStars)) : x.rating}</strong>
+              </div>
+            `).join("")}
+          </div>
+        </div>` : ""}
+
       <div>
         <p class="modal-label">Top Genres</p>
         <div class="top-genres-list">
-          ${topGenres.length ? topGenres.map(([g, c]) => `<span class="stat-pill">${g} <strong>${c}</strong></span>`).join("") : '<span class="muted">Loading genre data...</span>'}
+          ${topGenres.length
+            ? topGenres.map(([g, c]) => `<span class="stat-pill">${g} <strong>${c}</strong></span>`).join("")
+            : '<span class="muted" style="font-size:12px;">Tap "Load +25 More" to pull genres &amp; exact runtimes.</span>'}
         </div>
       </div>
+
+      ${syncBar}
     `);
-  }
-
-  async function openStatsModal() {
-    const list = activeList();
-    populateStatsYears(list);
-    $("#stats-modal").removeClass("hidden");
-    renderStatsModal();
-
-    const missing = list.filter((x) => !metaCache[metaKeyFor(x)]);
-    if (missing.length) {
-      $("#stats-sync-msg").text(`Fetching runtime & genres for ${missing.length} title${missing.length === 1 ? "" : "s"}...`);
-      for (const item of missing) {
-        await ensureMeta(item);
-      }
-      $("#stats-sync-msg").text("");
-      renderStatsModal();
-    } else {
-      $("#stats-sync-msg").text("");
-    }
-  }
-
-  /* Upcoming / Airing Calendar */
-  async function openUpcomingModal() {
-    $("#upcoming-modal").removeClass("hidden");
-    $("#upcoming-list").empty();
-    const candidates = activeList().filter((x) => x.type === "TV Show" || x.status === "Watchlist");
-    if (!candidates.length) {
-      return $("#upcoming-msg").text("No TV shows or Watchlist titles to check yet.");
-    }
-
-    $("#upcoming-msg").text(`Checking ${candidates.length} title${candidates.length === 1 ? "" : "s"}...`);
-    const upcoming = [];
-    for (const item of candidates) {
-      const m = await ensureMeta(item, true);
-      if (m?.nextAirDate) upcoming.push({ item, date: m.nextAirDate, label: m.nextAirLabel });
-    }
-    upcoming.sort((a, b) => a.date.localeCompare(b.date));
-
-    if (!upcoming.length) {
-      return $("#upcoming-msg").text("No upcoming episodes or future release dates announced on your shelf right now.");
-    }
-    $("#upcoming-msg").text(`${upcoming.length} upcoming release${upcoming.length === 1 ? "" : "s"}`);
-    $("#upcoming-list").html(
-      upcoming.map(({ item, date, label }) => `
-        <div class="upcoming-row">
-          ${item.poster ? `<img src="${item.poster}" alt="${item.title}">` : ""}
-          <div>
-            <strong>${item.title}</strong>
-            <p class="muted" style="font-size:12px;">${label}</p>
-          </div>
-          <span class="upcoming-date">${date}</span>
-        </div>
-      `).join("")
-    );
   }
 
   /* Events */
   $(document).on("click", "#gate-login-btn", () => { if (window.openLoginModal) openLoginModal(); });
+
+  $("#more-menu-btn").on("click", (e) => {
+    e.stopPropagation();
+    $("#more-menu").toggleClass("hidden");
+  });
+  $(document).on("click", () => $("#more-menu").addClass("hidden"));
 
   $(document).on("click", ".scroll-arrow", function () {
     const ledge = $(this).siblings(".shelf-ledge")[0];
@@ -766,7 +740,11 @@ $(function () {
     render();
   });
 
-  $("#stats-btn").on("click", openStatsModal);
+  $("#stats-btn").on("click", () => {
+    $("#more-menu").addClass("hidden");
+    $("#stats-modal").removeClass("hidden");
+    renderStatsModal();
+  });
   $("#close-stats-btn").on("click", () => $("#stats-modal").addClass("hidden"));
   $("#stats-modal").on("click", function (e) { if (e.target === this) $(this).addClass("hidden"); });
   $("#stats-tabs").on("click", ".genre-pill", function () {
@@ -775,16 +753,28 @@ $(function () {
     activeStatsTab = $(this).data("stab");
     renderStatsModal();
   });
-  $("#stats-year-select").on("change", function () {
-    activeStatsYear = $(this).val();
+
+  $("#stats-modal-body").on("click", "#stats-load-more-btn", async () => {
+    if (fetchingBatch) return;
+    const all = activeList();
+    let pool = all.filter((x) => x.status === "Watched" && !metaCache[metaKeyFor(x)]);
+    if (activeStatsTab === "movie") pool = pool.filter((x) => !x.isAnime && x.type === "Movie");
+    if (activeStatsTab === "tv") pool = pool.filter((x) => !x.isAnime && x.type === "TV Show");
+    if (activeStatsTab === "anime") pool = pool.filter((x) => x.isAnime);
+
+    const batch = pool.slice(0, 25);
+    if (!batch.length) return;
+    fetchingBatch = true;
     renderStatsModal();
+    await Promise.all(batch.map((item) => ensureMeta(item)));
+    fetchingBatch = false;
+    refreshProviderFilter(all);
+    renderStatsModal();
+    render();
   });
 
-  $("#upcoming-btn").on("click", openUpcomingModal);
-  $("#close-upcoming-btn").on("click", () => $("#upcoming-modal").addClass("hidden"));
-  $("#upcoming-modal").on("click", function (e) { if (e.target === this) $(this).addClass("hidden"); });
-
   $("#share-btn").on("click", async () => {
+    $("#more-menu").addClass("hidden");
     if (!isLoggedIn()) return openLoginModal();
     $("#share-modal").removeClass("hidden");
     const profile = await getMyProfile();
@@ -869,11 +859,11 @@ $(function () {
       .catch(() => box.html('<p class="muted">Could not load details.</p>'));
   });
 
-  $("#book-modal-body").on("click", ".star-hit", function () {
+  $("#book-modal-body").on("click", ".star-btn", function () {
     if (isPublicMode()) return;
     const picked = Number($(this).data("star"));
     const item = getItem(activeId, activeType);
-    const nextStars = Number(item.userStars) === picked ? 0 : picked;
+    const nextStars = Math.round(Number(item.userStars) || 0) === picked ? 0 : picked;
     updateItem(activeId, activeType, { userStars: nextStars });
     $("#book-modal-body .star-row").html(buildStarPickerHtml(nextStars, false));
     render();
@@ -888,7 +878,7 @@ $(function () {
     const patch = { season: nextSeason };
     if (nextSeason === total) patch.status = "Watched";
     updateItem(activeId, activeType, patch);
-    renderSeasonChips(total, nextSeason);
+    renderSeasonChips(seasonCache[activeId] || [], nextSeason);
     render();
     showToast(nextSeason === total ? "Series completed → Watched!" : `Saved: ${nextSeason} season${nextSeason === 1 ? "" : "s"} done`);
   });
@@ -916,6 +906,7 @@ $(function () {
 
   /* Pick for Me */
   $("#pick-random-btn").on("click", () => {
+    $("#more-menu").addClass("hidden");
     const list = activeList().filter((x) => x.status === "Watchlist");
     const box = $("#random-pick-result");
     if (!list.length) return showToast("Your Watchlist is empty!");
@@ -985,6 +976,7 @@ $(function () {
 
   /* Export JSON Backup */
   $("#export-btn").on("click", () => {
+    $("#more-menu").addClass("hidden");
     const blob = new Blob([JSON.stringify(getShelf(), null, 2)], { type: "application/json" });
     const a = document.createElement("a");
     a.href = URL.createObjectURL(blob);
@@ -996,7 +988,7 @@ $(function () {
   /* Keyboard Shortcuts */
   $(document).on("keydown", (e) => {
     if (e.key === "Escape") {
-      $("#book-modal, #bulk-modal, #stats-modal, #upcoming-modal, #share-modal, #auth-modal").addClass("hidden");
+      $("#book-modal, #bulk-modal, #stats-modal, #share-modal, #auth-modal, #more-menu").addClass("hidden");
       return;
     }
     const tag = (e.target.tagName || "").toLowerCase();
@@ -1008,9 +1000,8 @@ $(function () {
     } else if (e.key.toLowerCase() === "v") {
       $("#view-toggle-btn").click();
     } else if (e.key.toLowerCase() === "s") {
-      openStatsModal();
-    } else if (e.key.toLowerCase() === "u") {
-      openUpcomingModal();
+      $("#stats-modal").removeClass("hidden");
+      renderStatsModal();
     }
   });
 

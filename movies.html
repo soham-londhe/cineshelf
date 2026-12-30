@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>CineShelf - My Shelf</title>
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🎬</text></svg>" />
-  <link rel="stylesheet" href="css/style.css" />
+  <link rel="stylesheet" href="css/style.css?v=3" />
   <meta name="theme-color" content="#16191e" />
   <meta property="og:title" content="CineShelf – Movie, TV & Anime Tracker" />
   <meta property="og:description" content="Discover titles, track seasons, and organize your personal Watchlist & Watched shelves." />
@@ -33,55 +33,56 @@
     <div id="public-banner" class="public-banner hidden"></div>
 
     <section class="shelf-top-bar">
-      <div class="stats-strip">
-        <div class="stat-pill">Total: <strong id="total-count">0</strong></div>
-        <div class="stat-pill">Watched: <strong id="watched-count">0</strong></div>
-        <div class="stat-pill">Watchlist: <strong id="watchlist-count">0</strong></div>
-        <div class="stat-pill">Movies: <strong id="movies-count">0</strong></div>
-        <div class="stat-pill">TV Shows: <strong id="tv-count">0</strong></div>
-        <div class="stat-pill">Anime: <strong id="anime-count">0</strong></div>
-        <div class="stat-pill">Avg Rating: <strong id="avg-rating">—</strong></div>
+      <!-- Row 1: Category Tabs + Compact Actions -->
+      <div class="top-row-main">
+        <div class="genre-bar" id="category-tabs">
+          <button type="button" class="genre-pill active" data-cat="all">All <span id="tab-all-count"></span></button>
+          <button type="button" class="genre-pill" data-cat="movie">Movies <span id="tab-movie-count"></span></button>
+          <button type="button" class="genre-pill" data-cat="tv">TV <span id="tab-tv-count"></span></button>
+          <button type="button" class="genre-pill" data-cat="anime">Anime <span id="tab-anime-count"></span></button>
+        </div>
+
+        <div class="top-actions">
+          <button type="button" id="view-toggle-btn" class="btn btn-secondary btn-small" title="Shortcut: V">📚 Spine</button>
+          <button type="button" id="bulk-open-btn" class="btn btn-watched btn-small">+ Add</button>
+          <div class="more-menu-wrap">
+            <button type="button" id="more-menu-btn" class="btn btn-secondary btn-small" aria-label="More actions">⋯</button>
+            <div id="more-menu" class="more-menu hidden">
+              <button type="button" id="stats-btn">📊 Stats &amp; Time</button>
+              <button type="button" id="pick-random-btn">🎲 Pick for Me</button>
+              <button type="button" id="share-btn">🔗 Share Shelf</button>
+              <button type="button" id="export-btn">⬇️ Export Backup</button>
+            </div>
+          </div>
+        </div>
       </div>
 
+      <!-- Row 2: Single Clean Search & Filter Bar -->
       <div class="shelf-controls">
-        <button type="button" id="pick-random-btn" class="btn btn-primary btn-small">🎲 Pick for Me</button>
-        <button type="button" id="view-toggle-btn" class="btn btn-secondary btn-small" title="Shortcut: V">📚 Spine View</button>
-        <button type="button" id="stats-btn" class="btn btn-secondary btn-small" title="Shortcut: S">📊 Stats</button>
-        <button type="button" id="upcoming-btn" class="btn btn-secondary btn-small" title="Shortcut: U">📅 Upcoming</button>
-        <button type="button" id="share-btn" class="btn btn-secondary btn-small">🔗 Share</button>
-        <button type="button" id="bulk-open-btn" class="btn btn-watched btn-small">+ Bulk Add</button>
         <input type="text" id="shelf-search" class="sort-select" placeholder="Search my shelf... (/)" />
         <select id="provider-filter" class="sort-select" title="Filter by Indian streaming service">
-          <option value="all">All Platforms</option>
+          <option value="all">Platform</option>
         </select>
         <select id="rating-filter" class="sort-select">
-          <option value="all">All Ratings</option>
+          <option value="all">Rating</option>
           <option value="5">5★ Only</option>
-          <option value="4.5">4.5★ &amp; Up</option>
           <option value="4">4★ &amp; Up</option>
           <option value="3">3★ &amp; Up</option>
           <option value="0">Unrated</option>
         </select>
         <select id="sort-select" class="sort-select">
-          <option value="recent">Recently Added</option>
+          <option value="recent">Recent</option>
           <option value="az">A to Z</option>
           <option value="user-rating">My Rating</option>
           <option value="tmdb-rating">TMDB Rating</option>
-          <option value="year">Newest Release</option>
+          <option value="year">Newest</option>
         </select>
-        <button type="button" id="export-btn" class="btn btn-secondary btn-small">Export Backup</button>
         <button type="button" id="clear-filters-btn" class="btn btn-delete btn-small hidden">✕ Clear</button>
       </div>
+
+      <p id="shelf-summary-line" class="shelf-summary-line"></p>
     </section>
 
-    <div class="genre-bar" id="category-tabs">
-      <button type="button" class="genre-pill active" data-cat="all">All</button>
-      <button type="button" class="genre-pill" data-cat="movie">Movies</button>
-      <button type="button" class="genre-pill" data-cat="tv">TV Shows</button>
-      <button type="button" class="genre-pill" data-cat="anime">Anime</button>
-    </div>
-
-    <div id="rating-chart" class="rating-chart hidden"></div>
     <div id="random-pick-result" class="random-box hidden"></div>
 
     <section class="shelf-section">
@@ -117,7 +118,7 @@
 
   <footer class="footer">
     <div class="container">
-      <p>CineShelf &bull; Shortcuts: <strong>/</strong> Search &bull; <strong>V</strong> View &bull; <strong>S</strong> Stats &bull; <strong>U</strong> Upcoming &bull; <strong>Esc</strong> Close</p>
+      <p>CineShelf &bull; Shortcuts: <strong>/</strong> Search &bull; <strong>V</strong> View &bull; <strong>S</strong> Stats &bull; <strong>Esc</strong> Close</p>
       <p style="margin-top:4px;">This product uses the TMDB API but is not endorsed or certified by TMDB.</p>
     </div>
   </footer>
@@ -125,8 +126,8 @@
   <script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="js/config.js"></script>
-  <script src="js/storage.js"></script>
-  <script src="js/auth.js"></script>
-  <script src="js/movies.js"></script>
+  <script src="js/storage.js?v=3"></script>
+  <script src="js/auth.js?v=3"></script>
+  <script src="js/movies.js?v=3"></script>
 </body>
 </html>
