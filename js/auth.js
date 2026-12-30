@@ -3,8 +3,8 @@ let sb = (typeof supabase !== "undefined" && typeof SUPABASE_URL !== "undefined"
 let currentUser = null;
 window.publicShelfState = null;
 
-const isLoggedIn = () => Boolean(currentUser);
-const openLoginModal = () => { $("#auth-msg").text(""); $("#auth-modal").removeClass("hidden"); };
+function isLoggedIn() { return Boolean(currentUser); }
+function openLoginModal() { $("#auth-msg").text(""); $("#auth-modal").removeClass("hidden"); }
 
 const toDbRow = (x, uid) => ({
   user_id: uid, tmdb_id: Number(x.id),
