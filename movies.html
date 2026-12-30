@@ -30,6 +30,8 @@
   </header>
 
   <main class="container">
+    <div id="public-banner" class="public-banner hidden"></div>
+
     <section class="shelf-top-bar">
       <div class="stats-strip">
         <div class="stat-pill">Total: <strong id="total-count">0</strong></div>
@@ -43,16 +45,24 @@
 
       <div class="shelf-controls">
         <button type="button" id="pick-random-btn" class="btn btn-primary btn-small">🎲 Pick for Me</button>
-        <button type="button" id="view-toggle-btn" class="btn btn-secondary btn-small">📚 Spine View</button>
+        <button type="button" id="view-toggle-btn" class="btn btn-secondary btn-small" title="Shortcut: V">📚 Spine View</button>
+        <button type="button" id="stats-btn" class="btn btn-secondary btn-small" title="Shortcut: S">📊 Stats</button>
+        <button type="button" id="upcoming-btn" class="btn btn-secondary btn-small" title="Shortcut: U">📅 Upcoming</button>
+        <button type="button" id="share-btn" class="btn btn-secondary btn-small">🔗 Share</button>
         <button type="button" id="bulk-open-btn" class="btn btn-watched btn-small">+ Bulk Add</button>
-<input type="text" id="shelf-search" class="sort-select" placeholder="Search my shelf..." />
+        <input type="text" id="shelf-search" class="sort-select" placeholder="Search my shelf... (/)" />
+        <select id="provider-filter" class="sort-select" title="Filter by Indian streaming service">
+          <option value="all">All Platforms</option>
+        </select>
         <select id="rating-filter" class="sort-select">
           <option value="all">All Ratings</option>
           <option value="5">5★ Only</option>
+          <option value="4.5">4.5★ &amp; Up</option>
           <option value="4">4★ &amp; Up</option>
+          <option value="3">3★ &amp; Up</option>
           <option value="0">Unrated</option>
         </select>
-         <select id="sort-select" class="sort-select">
+        <select id="sort-select" class="sort-select">
           <option value="recent">Recently Added</option>
           <option value="az">A to Z</option>
           <option value="user-rating">My Rating</option>
@@ -60,10 +70,11 @@
           <option value="year">Newest Release</option>
         </select>
         <button type="button" id="export-btn" class="btn btn-secondary btn-small">Export Backup</button>
-      <button type="button" id="clear-filters-btn" class="btn btn-delete btn-small hidden">✕ Clear</button>
-    </div>
+        <button type="button" id="clear-filters-btn" class="btn btn-delete btn-small hidden">✕ Clear</button>
+      </div>
     </section>
-<div class="genre-bar" id="category-tabs">
+
+    <div class="genre-bar" id="category-tabs">
       <button type="button" class="genre-pill active" data-cat="all">All</button>
       <button type="button" class="genre-pill" data-cat="movie">Movies</button>
       <button type="button" class="genre-pill" data-cat="tv">TV Shows</button>
@@ -106,7 +117,8 @@
 
   <footer class="footer">
     <div class="container">
-      <p>CineShelf &bull; This product uses the TMDB API but is not endorsed or certified by TMDB.</p>
+      <p>CineShelf &bull; Shortcuts: <strong>/</strong> Search &bull; <strong>V</strong> View &bull; <strong>S</strong> Stats &bull; <strong>U</strong> Upcoming &bull; <strong>Esc</strong> Close</p>
+      <p style="margin-top:4px;">This product uses the TMDB API but is not endorsed or certified by TMDB.</p>
     </div>
   </footer>
 

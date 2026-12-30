@@ -19,6 +19,7 @@ function addToShelf(item) {
 
   if (i !== -1) {
     list[i].status = item.status;
+    list[i].updatedAt = new Date().toISOString();
     if (item.isAnime) list[i].isAnime = true;
   } else {
     list.push({
@@ -27,7 +28,8 @@ function addToShelf(item) {
       userStars: 0,
       note: "",
       season: 0,
-      episode: 1
+      episode: 1,
+      updatedAt: new Date().toISOString()
     });
   }
   saveShelf(list);

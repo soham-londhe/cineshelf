@@ -1,5 +1,6 @@
 let sb = null;
 let currentUser = null;
+window.publicShelfState = null;
 
 if (typeof supabase !== "undefined" && typeof SUPABASE_URL !== "undefined" && SUPABASE_URL) {
   sb = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
@@ -28,7 +29,7 @@ function toDbRow(item, userId) {
     note: item.isAnime ? "anime" : "",
     current_season: Number(item.season) || 0,
     current_episode: Number(item.episode) || 1,
-    updated_at: new Date().toISOString()
+    updated_at: item.updatedAt || new Date().toISOString()
   };
 }
 
@@ -43,22 +44,23 @@ function fromDbRow(r) {
     poster: r.poster || "",
     overview: "",
     status: r.status || "Watchlist",
-    userStars: r.user_stars || 0,
+    userStars: Number(r.user_stars) || 0,
     isAnime: r.note === "anime",
     season: r.current_season || 0,
-    episode: r.current_episode || 1
+    episode: r.current_episode || 1,
+    updatedAt: r.updated_at || ""
   };
 }
 
 async function syncToCloud(items) {
-  if (!sb || !currentUser || !items.length) return;
+  if (!sb || !currentUser || !items.length || window.publicShelfState) return;
   const rows = items.map((item) => toDbRow(item, currentUser.id));
   const { error } = await sb.from("shelf_items").upsert(rows, { onConflict: "user_id,tmdb_id,media_type" });
   if (error) { console.error("Sync error:", error); showToast(error.message); }
 }
 
 async function deleteFromCloud(tmdbId, mediaType) {
-  if (!sb || !currentUser) return;
+  if (!sb || !currentUser || window.publicShelfState) return;
   await sb.from("shelf_items")
     .delete()
     .eq("user_id", currentUser.id)
@@ -73,6 +75,41 @@ async function pullFromCloud() {
 
   localStorage.setItem(KEY, JSON.stringify(data.map(fromDbRow)));
   if (window.onShelfSync) window.onShelfSync();
+}
+
+async function getMyProfile() {
+  if (!sb || !currentUser) return null;
+  const { data } = await sb.from("shelf_profiles").select("*").eq("user_id", currentUser.id).maybeSingle();
+  return data;
+}
+
+async function saveMyProfile(username, isPublic) {
+  if (!sb || !currentUser) throw new Error("Log in first");
+  const clean = username.trim().toLowerCase().replace(/[^a-z0-9_-]/g, "");
+  if (clean.length < 3) throw new Error("Username must be at least 3 letters/numbers.");
+  const { data, error } = await sb
+    .from("shelf_profiles")
+    .upsert({ user_id: currentUser.id, username: clean, is_public: Boolean(isPublic), updated_at: new Date().toISOString() })
+    .select()
+    .single();
+  if (error) throw new Error(error.code === "23505" ? "That username is already taken." : error.message);
+  return data;
+}
+
+async function loadPublicShelf(username) {
+  if (!sb) return null;
+  const slug = username.trim().toLowerCase();
+  const { data: profile, error } = await sb
+    .from("shelf_profiles")
+    .select("user_id, username")
+    .eq("username", slug)
+    .eq("is_public", true)
+    .maybeSingle();
+
+  if (error || !profile) return { notFound: true, username: slug, items: [] };
+
+  const { data: rows } = await sb.from("shelf_items").select("*").eq("user_id", profile.user_id);
+  return { notFound: false, username: profile.username, items: (rows || []).map(fromDbRow) };
 }
 
 function updateAuthBtn() {
@@ -117,6 +154,7 @@ $(function () {
   });
 
   $("#close-auth-btn").on("click", () => $("#auth-modal").addClass("hidden"));
+  $("#auth-modal").on("click", function (e) { if (e.target === this) $(this).addClass("hidden"); });
 
   $("#login-submit").on("click", async () => {
     const email = $("#auth-email").val().trim();
@@ -149,11 +187,19 @@ $(function () {
   });
 
   if (sb) {
+    const publicUser = new URLSearchParams(window.location.search).get("u");
+    if (publicUser && window.location.pathname.includes("movies")) {
+      loadPublicShelf(publicUser).then((res) => {
+        window.publicShelfState = res;
+        if (window.onShelfSync) window.onShelfSync();
+      });
+    }
+
     sb.auth.getSession().then(async ({ data }) => {
       if (data?.session?.user) {
         currentUser = data.session.user;
         updateAuthBtn();
-        await pullFromCloud();
+        if (!publicUser) await pullFromCloud();
       } else {
         localStorage.removeItem(KEY);
         if (window.onShelfSync) window.onShelfSync();

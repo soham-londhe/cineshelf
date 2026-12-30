@@ -1,7 +1,9 @@
 const TMDB_PROXY = "/.netlify/functions/tmdb";
 const IMG = "https://image.tmdb.org/t/p/w500";
+const IMG_SMALL = "https://image.tmdb.org/t/p/w92";
 const VIEW_KEY = "cineshelf_view";
 const LOGO_KEY = "cineshelf_logos_v1";
+const META_KEY = "cineshelf_meta_v1";
 
 function tmdb(path, params = {}) {
   const qs = new URLSearchParams({ path, ...params });
@@ -16,15 +18,31 @@ function detectAnime(r) {
   return hasAnim && r.original_language === "ja";
 }
 
+function formatStars(val) {
+  const n = Number(val) || 0;
+  return Number.isInteger(n) ? String(n) : n.toFixed(1);
+}
+
+function formatHours(mins) {
+  if (!mins || mins <= 0) return "0h";
+  const h = Math.floor(mins / 60);
+  const m = Math.round(mins % 60);
+  return h >= 100 ? `${h}h` : `${h}h ${m}m`;
+}
+
 $(function () {
   let viewMode = localStorage.getItem(VIEW_KEY) || "cover";
   let activeCategory = "all";
+  let activeStatsTab = "all";
+  let activeStatsYear = "all";
   let activeId = null;
   let activeType = null;
   const seasonCache = {};
   const expandedRows = {};
   const logoCache = JSON.parse(localStorage.getItem(LOGO_KEY) || "{}");
+  const metaCache = JSON.parse(localStorage.getItem(META_KEY) || "{}");
   const logoPending = new Set();
+  const metaPending = new Set();
 
   $("body").append(`
     <div id="book-modal" class="modal hidden">
@@ -50,34 +68,63 @@ $(function () {
         </div>
       </div>
     </div>
+
+    <div id="stats-modal" class="modal hidden">
+      <div class="modal-box" style="max-width: 720px;">
+        <button type="button" id="close-stats-btn" class="modal-close">&times;</button>
+        <div class="stats-header">
+          <h2 style="font-family: Georgia, serif;">Wrapped &amp; Stats</h2>
+          <select id="stats-year-select" class="sort-select"></select>
+        </div>
+        <div class="genre-bar" id="stats-tabs" style="padding: 4px 0 8px;">
+          <button type="button" class="genre-pill active" data-stab="all">All</button>
+          <button type="button" class="genre-pill" data-stab="movie">Movies</button>
+          <button type="button" class="genre-pill" data-stab="tv">TV Shows</button>
+          <button type="button" class="genre-pill" data-stab="anime">Anime</button>
+        </div>
+        <p id="stats-sync-msg" class="muted"></p>
+        <div id="stats-modal-body"></div>
+      </div>
+    </div>
+
+    <div id="upcoming-modal" class="modal hidden">
+      <div class="modal-box" style="max-width: 620px;">
+        <button type="button" id="close-upcoming-btn" class="modal-close">&times;</button>
+        <h2 style="font-family: Georgia, serif; margin-bottom: 4px;">Upcoming Releases</h2>
+        <p id="upcoming-msg" class="muted">Checking next episodes and release dates...</p>
+        <div id="upcoming-list" class="upcoming-list"></div>
+      </div>
+    </div>
+
+    <div id="share-modal" class="modal hidden">
+      <div class="modal-box" style="max-width: 440px;">
+        <button type="button" id="close-share-btn" class="modal-close">&times;</button>
+        <h2 style="font-family: Georgia, serif; margin-bottom: 6px;">Share My Shelf</h2>
+        <p class="muted" style="margin-bottom: 12px;">Pick a public username so friends can browse your shelf read-only.</p>
+        <input type="text" id="share-username" class="note-input" placeholder="e.g. soham" style="margin-bottom: 10px;" />
+        <label style="display:flex; align-items:center; gap:8px; font-size:13px; margin-bottom:14px; cursor:pointer;">
+          <input type="checkbox" id="share-public-toggle" />
+          Make my shelf public
+        </label>
+        <div class="modal-actions">
+          <button type="button" id="share-save-btn" class="btn btn-primary btn-small">Save Settings</button>
+          <button type="button" id="share-copy-btn" class="btn btn-secondary btn-small hidden">Copy Link</button>
+        </div>
+        <p id="share-link-preview" class="muted" style="margin-top:10px; word-break:break-all;"></p>
+      </div>
+    </div>
   `);
 
-  function updateViewBtn() {
-    $("#view-toggle-btn").text(viewMode === "spine" ? "🖼️ Cover View" : "📚 Spine View");
+  function isPublicMode() {
+    return Boolean(window.publicShelfState && !window.publicShelfState.notFound);
   }
 
-  function updateClearBtn() {
-    const hasFilter =
-      ($("#shelf-search").val() || "").trim() !== "" ||
-      $("#rating-filter").val() !== "all" ||
-      $("#sort-select").val() !== "recent" ||
-      activeCategory !== "all";
-    $("#clear-filters-btn").toggleClass("hidden", !hasFilter);
+  function activeList() {
+    if (window.publicShelfState) return window.publicShelfState.items || [];
+    return getShelf();
   }
 
-  function clothClass(id) {
-    return `cloth-${Math.abs(Number(id) || 0) % 6}`;
-  }
-
-  function itemsPerLedge(containerEl) {
-    const width = containerEl.clientWidth || 960;
-    if (viewMode === "spine") return Math.max(4, Math.floor((width - 24 + 5) / 57));
-    const cardW = window.innerWidth <= 650 ? 120 : 148;
-    const gap = 18;
-    return Math.max(2, Math.floor((width - 24 + gap) / (cardW + gap)));
-  }
-
-  function logoKeyFor(item) {
+  function metaKeyFor(item) {
     const mType = item.mediaType || (item.type === "TV Show" ? "tv" : "movie");
     return `${mType}_${item.id}`;
   }
@@ -86,8 +133,12 @@ $(function () {
     try { localStorage.setItem(LOGO_KEY, JSON.stringify(logoCache)); } catch {}
   }
 
+  function saveMetaCache() {
+    try { localStorage.setItem(META_KEY, JSON.stringify(metaCache)); } catch {}
+  }
+
   function fetchSpineLogo(item) {
-    const k = logoKeyFor(item);
+    const k = metaKeyFor(item);
     if (k in logoCache || logoPending.has(k)) return;
     logoPending.add(k);
 
@@ -100,12 +151,108 @@ $(function () {
         saveLogoCache();
         if (logoCache[k] && viewMode === "spine") {
           $(`.book-spine[data-id="${item.id}"][data-type="${item.type}"] .spine-title-slot`).html(
-            `<div class="spine-logo-wrap"><img class="spine-logo" src="${logoCache[k]}" alt="${item.title}" /></div>`
+            `<img class="spine-logo" src="${logoCache[k]}" alt="${item.title}" />`
           );
         }
       })
       .catch(() => {})
       .finally(() => logoPending.delete(k));
+  }
+
+  async function ensureMeta(item, forceRefresh = false) {
+    const k = metaKeyFor(item);
+    const existing = metaCache[k];
+    const stale = !existing || (forceRefresh && Date.now() - (existing.checkedAt || 0) > 86400000);
+    if (!stale || metaPending.has(k)) return existing;
+
+    metaPending.add(k);
+    const mType = item.mediaType || (item.type === "TV Show" ? "tv" : "movie");
+    try {
+      const d = await tmdb(`/${mType}/${item.id}`, { append_to_response: "watch/providers" });
+      const flatrate = (d["watch/providers"]?.results?.IN?.flatrate || []).map((p) => ({
+        name: p.provider_name,
+        logo: p.logo_path ? IMG_SMALL + p.logo_path : ""
+      }));
+      const avgEp = (d.episode_run_time && d.episode_run_time[0]) || d.last_episode_to_air?.runtime || (item.isAnime ? 24 : 42);
+      const today = new Date().toISOString().slice(0, 10);
+      let nextAirDate = "";
+      let nextAirLabel = "";
+
+      if (mType === "tv" && d.next_episode_to_air?.air_date && d.next_episode_to_air.air_date >= today) {
+        nextAirDate = d.next_episode_to_air.air_date;
+        const ep = d.next_episode_to_air;
+        nextAirLabel = `S${ep.season_number}E${ep.episode_number}${ep.name ? ` • ${ep.name}` : ""}`;
+      } else if (mType === "movie" && d.release_date && d.release_date >= today) {
+        nextAirDate = d.release_date;
+        nextAirLabel = "Theatrical Release";
+      }
+
+      metaCache[k] = {
+        runtime: mType === "movie" ? (d.runtime || 110) : avgEp,
+        episodes: mType === "tv" ? (d.number_of_episodes || 0) : 1,
+        genres: (d.genres || []).map((g) => g.name),
+        providers: flatrate,
+        nextAirDate,
+        nextAirLabel,
+        checkedAt: Date.now()
+      };
+      saveMetaCache();
+      return metaCache[k];
+    } catch {
+      return existing || null;
+    } finally {
+      metaPending.delete(k);
+    }
+  }
+
+  function warmProvidersForVisible(list) {
+    const missing = list.filter((item) => !metaCache[metaKeyFor(item)]).slice(0, 12);
+    if (!missing.length) return;
+    Promise.all(missing.map((item) => ensureMeta(item))).then(() => {
+      refreshProviderFilter(activeList());
+      if (viewMode === "cover") render();
+    });
+  }
+
+  function refreshProviderFilter(list) {
+    const sel = $("#provider-filter");
+    const current = sel.val() || "all";
+    const names = new Set();
+    list.forEach((item) => {
+      (metaCache[metaKeyFor(item)]?.providers || []).forEach((p) => names.add(p.name));
+    });
+    const sorted = [...names].sort((a, b) => a.localeCompare(b));
+    sel.html('<option value="all">All Platforms</option>' + sorted.map((n) => `<option value="${n}">${n}</option>`).join(""));
+    sel.val(names.has(current) ? current : "all");
+  }
+
+  function updateViewBtn() {
+    $("#view-toggle-btn").text(viewMode === "spine" ? "🖼️ Cover View" : "📚 Spine View");
+  }
+
+  function updateClearBtn() {
+    const hasFilter =
+      ($("#shelf-search").val() || "").trim() !== "" ||
+      $("#provider-filter").val() !== "all" ||
+      $("#rating-filter").val() !== "all" ||
+      $("#sort-select").val() !== "recent" ||
+      activeCategory !== "all";
+    $("#clear-filters-btn").toggleClass("hidden", !hasFilter);
+  }
+
+  function clothClass(id) {
+    return `cloth-${Math.abs(Number(id) || 0) % 6}`;
+  }
+
+  function itemsPerLedge(containerEl) {
+    const width = containerEl.clientWidth || 960;
+    if (viewMode === "spine") {
+      const spineStep = window.innerWidth <= 650 ? 56 : 66;
+      return Math.max(4, Math.floor((width - 24 + 8) / spineStep));
+    }
+    const cardW = window.innerWidth <= 650 ? 120 : 148;
+    const gap = 18;
+    return Math.max(2, Math.floor((width - 24 + gap) / (cardW + gap)));
   }
 
   function updateStats(list) {
@@ -128,15 +275,22 @@ $(function () {
 
     const chart = $("#rating-chart");
     if (!rated.length) return chart.addClass("hidden");
-    const counts = [5, 4, 3, 2, 1].map((n) => rated.filter((x) => Number(x.userStars) === n).length);
+    const buckets = [
+      { label: "5★", fn: (s) => s === 5 },
+      { label: "4–4.5", fn: (s) => s >= 4 && s < 5 },
+      { label: "3–3.5", fn: (s) => s >= 3 && s < 4 },
+      { label: "2–2.5", fn: (s) => s >= 2 && s < 3 },
+      { label: "≤1.5", fn: (s) => s > 0 && s < 2 }
+    ];
+    const counts = buckets.map((b) => rated.filter((x) => b.fn(Number(x.userStars))).length);
     const max = Math.max(...counts, 1);
     chart.removeClass("hidden").html(
-      [5, 4, 3, 2, 1].map((n, i) => `
+      buckets.map((b, i) => `
         <div class="rating-bar-item">
           <div class="rating-bar-track">
             <div class="rating-bar-fill" style="height:${Math.round((counts[i] / max) * 100)}%"></div>
           </div>
-          <span class="rating-bar-label">${n}★ (${counts[i]})</span>
+          <span class="rating-bar-label">${b.label} (${counts[i]})</span>
         </div>
       `).join("")
     );
@@ -144,14 +298,21 @@ $(function () {
 
   function getFiltered(list) {
     const q = ($("#shelf-search").val() || "").trim().toLowerCase();
+    const prov = $("#provider-filter").val() || "all";
     const minRate = $("#rating-filter").val();
     const sort = $("#sort-select").val();
 
     const out = list.filter((item) => {
       if (q && !item.title.toLowerCase().includes(q)) return false;
+      if (prov !== "all") {
+        const listProvs = metaCache[metaKeyFor(item)]?.providers || [];
+        if (!listProvs.some((p) => p.name === prov)) return false;
+      }
       const stars = Number(item.userStars) || 0;
       if (minRate === "5" && stars !== 5) return false;
+      if (minRate === "4.5" && stars < 4.5) return false;
       if (minRate === "4" && stars < 4) return false;
+      if (minRate === "3" && stars < 3) return false;
       if (minRate === "0" && stars > 0) return false;
       return true;
     });
@@ -168,7 +329,7 @@ $(function () {
       ? `<img src="${item.poster}" alt="${item.title}">`
       : `<div class="no-poster">${item.title}</div>`;
     const stars = Number(item.userStars) || 0;
-    const starBadge = stars ? `<span class="sleeve-badge">★ ${stars}</span>` : "";
+    const starBadge = stars ? `<span class="sleeve-badge">★ ${formatStars(stars)}</span>` : "";
     const kindBadge = showKindBadge
       ? `<span class="sleeve-badge kind">${item.type === "TV Show" ? "Series" : "Film"}</span>`
       : "";
@@ -176,15 +337,21 @@ $(function () {
       ? `<span class="sleeve-badge progress">S${item.season}</span>`
       : "";
 
+    const provs = (metaCache[metaKeyFor(item)]?.providers || []).slice(0, 2);
+    const provHtml = provs.length
+      ? `<div class="cover-providers">${provs.filter((p) => p.logo).map((p) => `<img src="${p.logo}" alt="${p.name}" title="${p.name}">`).join("")}</div>`
+      : "";
+
     return `
       <div class="sleeve-card open-book" data-id="${item.id}" data-type="${item.type}">
         ${img}
         ${kindBadge}
         ${starBadge}
+        ${provHtml}
         ${tvProg}
         <div class="sleeve-overlay">
           <p class="sleeve-overlay-title">${item.title}</p>
-          <p class="sleeve-overlay-meta">${item.year}${stars ? ` • ★ ${stars}` : ""}</p>
+          <p class="sleeve-overlay-meta">${item.year}${stars ? ` • ★ ${formatStars(stars)}` : ""}</p>
         </div>
       </div>
     `;
@@ -194,16 +361,21 @@ $(function () {
     const isTv = item.type === "TV Show";
     const done = item.status === "Watched";
     const yearShort = item.year && item.year !== "N/A" ? item.year : "—";
-    const cachedLogo = logoCache[logoKeyFor(item)];
-    if (!cachedLogo && !(logoKeyFor(item) in logoCache)) fetchSpineLogo(item);
+    const k = metaKeyFor(item);
+    const cachedLogo = logoCache[k];
+    if (!cachedLogo && !(k in logoCache)) fetchSpineLogo(item);
 
+    const bgHtml = item.poster
+      ? `<div class="spine-bg" style="background-image:url('${item.poster}')"></div><div class="spine-shade"></div>`
+      : "";
     const centerHtml = cachedLogo
-      ? `<div class="spine-logo-wrap"><img class="spine-logo" src="${cachedLogo}" alt="${item.title}" /></div>`
+      ? `<img class="spine-logo" src="${cachedLogo}" alt="${item.title}" />`
       : `<span class="spine-title">${item.title}</span>`;
 
     return `
-      <div class="book-spine ${clothClass(item.id)} ${isTv ? "tv-spine" : ""} open-book"
+      <div class="book-spine ${item.poster ? "" : clothClass(item.id)} ${isTv ? "tv-spine" : ""} open-book"
            data-id="${item.id}" data-type="${item.type}" title="${item.title} (${yearShort})">
+        ${bgHtml}
         <span class="spine-top-dot ${done ? "done" : ""}"></span>
         <div class="spine-title-slot">${centerHtml}</div>
         <span class="spine-band">${yearShort}</span>
@@ -240,7 +412,6 @@ $(function () {
     }
     const headWrap = section.find(".section-head-wrap");
     headWrap.find(".view-all-btn").remove();
-
     box.removeClass("empty-row");
 
     const isSpine = viewMode === "spine";
@@ -266,9 +437,31 @@ $(function () {
   function render() {
     updateViewBtn();
     updateClearBtn();
-    const loggedIn = window.isLoggedIn && isLoggedIn();
 
-    if (!loggedIn) {
+    const pub = window.publicShelfState;
+    if (pub && pub.notFound) {
+      $(".shelf-top-bar, #category-tabs, #rating-chart, .shelf-section, #random-pick-result").addClass("hidden");
+      $("#public-banner").removeClass("hidden").html(`
+        <span>No public shelf found for <strong>@${pub.username}</strong>.</span>
+        <a href="movies.html" class="btn btn-secondary btn-small">Go to My Shelf</a>
+      `);
+      return;
+    }
+
+    const readOnly = isPublicMode();
+    if (readOnly) {
+      $("#public-banner").removeClass("hidden").html(`
+        <span>Viewing <strong>@${pub.username}</strong>'s public shelf (read-only)</span>
+        <a href="movies.html" class="btn btn-secondary btn-small">My Shelf</a>
+      `);
+      $("#bulk-open-btn, #export-btn, #share-btn").addClass("hidden");
+    } else {
+      $("#public-banner").addClass("hidden");
+      $("#bulk-open-btn, #export-btn, #share-btn").removeClass("hidden");
+    }
+
+    const loggedIn = window.isLoggedIn && isLoggedIn();
+    if (!readOnly && !loggedIn) {
       updateStats([]);
       $(".shelf-top-bar, #category-tabs, #rating-chart, .shelf-section, #random-pick-result, #empty-shelf-msg").addClass("hidden");
       if (!$("#login-gate").length) {
@@ -287,7 +480,8 @@ $(function () {
     $("#login-gate").addClass("hidden");
     $(".shelf-top-bar, #category-tabs").removeClass("hidden");
 
-    const all = getShelf();
+    const all = activeList();
+    refreshProviderFilter(all);
     updateStats(all);
     const list = getFiltered(all);
 
@@ -313,27 +507,44 @@ $(function () {
     } else {
       $("#empty-shelf-msg").addClass("hidden");
     }
+
+    warmProvidersForVisible(all);
   }
 
   function getItem(id, type) {
-    return getShelf().find((x) => String(x.id) === String(id) && x.type === type);
+    return activeList().find((x) => String(x.id) === String(id) && x.type === type);
   }
 
   function updateItem(id, type, patch) {
+    if (isPublicMode()) return null;
     const shelf = getShelf();
     const idx = shelf.findIndex((x) => String(x.id) === String(id) && x.type === type);
     if (idx === -1) return null;
-    shelf[idx] = { ...shelf[idx], ...patch };
+    shelf[idx] = { ...shelf[idx], ...patch, updatedAt: new Date().toISOString() };
     saveShelf(shelf);
     return shelf[idx];
+  }
+
+  function buildStarPickerHtml(stars, readOnly) {
+    const val = Number(stars) || 0;
+    const html = [1, 2, 3, 4, 5].map((n) => {
+      const cls = val >= n ? "full" : val >= n - 0.5 ? "half" : "";
+      const hits = readOnly ? "" : `
+        <button type="button" class="star-hit left" data-star="${n - 0.5}" title="${n - 0.5}★"></button>
+        <button type="button" class="star-hit right" data-star="${n}" title="${n}★"></button>
+      `;
+      return `<span class="star-wrap"><span class="star-glyph ${cls}">★</span>${hits}</span>`;
+    }).join("");
+    return `${html}<span class="star-readout">${val ? formatStars(val) + "★" : "Unrated"}</span>`;
   }
 
   function renderSeasonChips(totalSeasons, doneSeason) {
     const box = $("#modal-seasons").empty();
     if (!totalSeasons) return box.html('<span class="muted">Season data unavailable.</span>');
+    const ro = isPublicMode() ? "disabled" : "";
     for (let s = 1; s <= totalSeasons; s++) {
       const active = s <= doneSeason ? "active" : "";
-      box.append(`<button type="button" class="season-chip ${active}" data-season="${s}" data-total="${totalSeasons}">S${s}</button>`);
+      box.append(`<button type="button" class="season-chip ${active}" data-season="${s}" data-total="${totalSeasons}" ${ro}>S${s}</button>`);
     }
   }
 
@@ -355,11 +566,7 @@ $(function () {
 
     activeId = item.id;
     activeType = item.type;
-
-    const stars = Number(item.userStars) || 0;
-    const starHtml = [1, 2, 3, 4, 5].map((n) =>
-      `<button type="button" class="star-btn ${n <= stars ? "active" : ""}" data-star="${n}">★</button>`
-    ).join("");
+    const readOnly = isPublicMode();
 
     const kindLabel = item.isAnime ? (item.type === "TV Show" ? "Anime Series" : "Anime Film") : item.type;
     const nextStatus = item.status === "Watched" ? "Watchlist" : "Watched";
@@ -372,6 +579,12 @@ $(function () {
         <div id="modal-seasons" class="season-chips"></div>
       </div>` : "";
 
+    const actionBtns = readOnly
+      ? `<button type="button" id="modal-info-btn" class="btn btn-secondary btn-small">Info &amp; Trailer</button>`
+      : `<button type="button" id="modal-toggle-status" class="btn ${statusClass} btn-small" data-next="${nextStatus}">${statusLabel}</button>
+         <button type="button" id="modal-info-btn" class="btn btn-secondary btn-small">Info &amp; Trailer</button>
+         <button type="button" id="modal-delete-btn" class="btn btn-delete btn-small">Remove</button>`;
+
     $("#book-modal-body").html(`
       ${item.poster ? `<img src="${item.poster}" alt="${item.title}">` : ""}
       <div class="modal-info">
@@ -381,8 +594,8 @@ $(function () {
         </div>
 
         <div>
-          <p class="modal-label">Your Rating</p>
-          <div class="star-row">${starHtml}</div>
+          <p class="modal-label">Rating</p>
+          <div class="star-row">${buildStarPickerHtml(item.userStars, readOnly)}</div>
         </div>
 
         ${seasonHtml}
@@ -390,9 +603,7 @@ $(function () {
         <div id="modal-extra-details" class="extra-details hidden"></div>
 
         <div class="modal-actions" style="margin-top: auto; padding-top: 10px;">
-          <button type="button" id="modal-toggle-status" class="btn ${statusClass} btn-small" data-next="${nextStatus}">${statusLabel}</button>
-          <button type="button" id="modal-info-btn" class="btn btn-secondary btn-small">Info &amp; Trailer</button>
-          <button type="button" id="modal-delete-btn" class="btn btn-delete btn-small">Remove</button>
+          ${actionBtns}
         </div>
       </div>
     `);
@@ -401,16 +612,135 @@ $(function () {
     if (item.type === "TV Show") loadSeasons(item.id, Number(item.season) || 0);
   }
 
+  /* Wrapped / Year-in-Review Stats (separate All / Movies / TV / Anime) */
+  function populateStatsYears(list) {
+    const years = new Set([new Date().getFullYear().toString()]);
+    list.forEach((x) => {
+      if (x.updatedAt && /^\d{4}/.test(x.updatedAt)) years.add(x.updatedAt.slice(0, 4));
+    });
+    const sorted = [...years].sort((a, b) => Number(b) - Number(a));
+    $("#stats-year-select").html(
+      '<option value="all">All Time</option>' + sorted.map((y) => `<option value="${y}">${y}</option>`).join("")
+    );
+    $("#stats-year-select").val(activeStatsYear);
+  }
+
+  function renderStatsModal() {
+    let base = activeList();
+    if (activeStatsYear !== "all") {
+      base = base.filter((x) => (x.updatedAt || "").startsWith(activeStatsYear));
+    }
+
+    if (activeStatsTab === "movie") base = base.filter((x) => !x.isAnime && x.type === "Movie");
+    if (activeStatsTab === "tv") base = base.filter((x) => !x.isAnime && x.type === "TV Show");
+    if (activeStatsTab === "anime") base = base.filter((x) => x.isAnime);
+
+    const watched = base.filter((x) => x.status === "Watched");
+    const watchlist = base.filter((x) => x.status === "Watchlist");
+    const rated = base.filter((x) => Number(x.userStars) > 0);
+    const avg = rated.length ? (rated.reduce((s, x) => s + Number(x.userStars), 0) / rated.length).toFixed(2) + "★" : "—";
+    const highest = [...rated].sort((a, b) => Number(b.userStars) - Number(a.userStars))[0];
+
+    let totalMins = 0;
+    let seasonsTotal = 0;
+    const genreCounts = {};
+
+    watched.forEach((item) => {
+      const m = metaCache[metaKeyFor(item)];
+      if (item.type === "Movie") totalMins += m?.runtime || 110;
+      else totalMins += (m?.runtime || (item.isAnime ? 24 : 42)) * (m?.episodes || 10);
+      if (item.type === "TV Show") seasonsTotal += Number(item.season) || 0;
+      (m?.genres || []).forEach((g) => { genreCounts[g] = (genreCounts[g] || 0) + 1; });
+    });
+
+    const topGenres = Object.entries(genreCounts).sort((a, b) => b[1] - a[1]).slice(0, 5);
+    let extraCard = "";
+    if (activeStatsTab === "tv") {
+      extraCard = `<div class="stat-card"><span class="stat-card-label">Seasons Logged</span><span class="stat-card-val">${seasonsTotal}</span></div>`;
+    } else if (activeStatsTab === "anime") {
+      const films = base.filter((x) => x.type === "Movie").length;
+      const series = base.filter((x) => x.type === "TV Show").length;
+      extraCard = `<div class="stat-card"><span class="stat-card-label">Films / Series</span><span class="stat-card-val">${films} / ${series}</span></div>`;
+    }
+
+    $("#stats-modal-body").html(`
+      <div class="stats-grid">
+        <div class="stat-card"><span class="stat-card-label">Watched</span><span class="stat-card-val">${watched.length}</span><span class="stat-card-sub">${watchlist.length} in Watchlist</span></div>
+        <div class="stat-card"><span class="stat-card-label">Watch Time</span><span class="stat-card-val">${formatHours(totalMins)}</span><span class="stat-card-sub">from watched titles</span></div>
+        <div class="stat-card"><span class="stat-card-label">Avg Rating</span><span class="stat-card-val">${avg}</span><span class="stat-card-sub">${rated.length} rated</span></div>
+        ${extraCard}
+      </div>
+      ${highest ? `<p class="muted" style="margin-bottom:10px;"><strong>Highest Rated:</strong> ${highest.title} (${formatStars(highest.userStars)}★)</p>` : ""}
+      <div>
+        <p class="modal-label">Top Genres</p>
+        <div class="top-genres-list">
+          ${topGenres.length ? topGenres.map(([g, c]) => `<span class="stat-pill">${g} <strong>${c}</strong></span>`).join("") : '<span class="muted">Loading genre data...</span>'}
+        </div>
+      </div>
+    `);
+  }
+
+  async function openStatsModal() {
+    const list = activeList();
+    populateStatsYears(list);
+    $("#stats-modal").removeClass("hidden");
+    renderStatsModal();
+
+    const missing = list.filter((x) => !metaCache[metaKeyFor(x)]);
+    if (missing.length) {
+      $("#stats-sync-msg").text(`Fetching runtime & genres for ${missing.length} title${missing.length === 1 ? "" : "s"}...`);
+      for (const item of missing) {
+        await ensureMeta(item);
+      }
+      $("#stats-sync-msg").text("");
+      renderStatsModal();
+    } else {
+      $("#stats-sync-msg").text("");
+    }
+  }
+
+  /* Upcoming / Airing Calendar */
+  async function openUpcomingModal() {
+    $("#upcoming-modal").removeClass("hidden");
+    $("#upcoming-list").empty();
+    const candidates = activeList().filter((x) => x.type === "TV Show" || x.status === "Watchlist");
+    if (!candidates.length) {
+      return $("#upcoming-msg").text("No TV shows or Watchlist titles to check yet.");
+    }
+
+    $("#upcoming-msg").text(`Checking ${candidates.length} title${candidates.length === 1 ? "" : "s"}...`);
+    const upcoming = [];
+    for (const item of candidates) {
+      const m = await ensureMeta(item, true);
+      if (m?.nextAirDate) upcoming.push({ item, date: m.nextAirDate, label: m.nextAirLabel });
+    }
+    upcoming.sort((a, b) => a.date.localeCompare(b.date));
+
+    if (!upcoming.length) {
+      return $("#upcoming-msg").text("No upcoming episodes or future release dates announced on your shelf right now.");
+    }
+    $("#upcoming-msg").text(`${upcoming.length} upcoming release${upcoming.length === 1 ? "" : "s"}`);
+    $("#upcoming-list").html(
+      upcoming.map(({ item, date, label }) => `
+        <div class="upcoming-row">
+          ${item.poster ? `<img src="${item.poster}" alt="${item.title}">` : ""}
+          <div>
+            <strong>${item.title}</strong>
+            <p class="muted" style="font-size:12px;">${label}</p>
+          </div>
+          <span class="upcoming-date">${date}</span>
+        </div>
+      `).join("")
+    );
+  }
+
   /* Events */
-  $(document).on("click", "#gate-login-btn", () => {
-    if (window.openLoginModal) openLoginModal();
-  });
+  $(document).on("click", "#gate-login-btn", () => { if (window.openLoginModal) openLoginModal(); });
 
   $(document).on("click", ".scroll-arrow", function () {
     const ledge = $(this).siblings(".shelf-ledge")[0];
     if (!ledge) return;
-    const dir = $(this).hasClass("left") ? -1 : 1;
-    ledge.scrollBy({ left: dir * 500, behavior: "smooth" });
+    ledge.scrollBy({ left: ($(this).hasClass("left") ? -1 : 1) * 500, behavior: "smooth" });
   });
 
   $("#category-tabs").on("click", ".genre-pill", function () {
@@ -422,6 +752,7 @@ $(function () {
 
   $("#clear-filters-btn").on("click", () => {
     $("#shelf-search").val("");
+    $("#provider-filter").val("all");
     $("#rating-filter").val("all");
     $("#sort-select").val("recent");
     activeCategory = "all";
@@ -433,6 +764,59 @@ $(function () {
     viewMode = viewMode === "spine" ? "cover" : "spine";
     localStorage.setItem(VIEW_KEY, viewMode);
     render();
+  });
+
+  $("#stats-btn").on("click", openStatsModal);
+  $("#close-stats-btn").on("click", () => $("#stats-modal").addClass("hidden"));
+  $("#stats-modal").on("click", function (e) { if (e.target === this) $(this).addClass("hidden"); });
+  $("#stats-tabs").on("click", ".genre-pill", function () {
+    $("#stats-tabs .genre-pill").removeClass("active");
+    $(this).addClass("active");
+    activeStatsTab = $(this).data("stab");
+    renderStatsModal();
+  });
+  $("#stats-year-select").on("change", function () {
+    activeStatsYear = $(this).val();
+    renderStatsModal();
+  });
+
+  $("#upcoming-btn").on("click", openUpcomingModal);
+  $("#close-upcoming-btn").on("click", () => $("#upcoming-modal").addClass("hidden"));
+  $("#upcoming-modal").on("click", function (e) { if (e.target === this) $(this).addClass("hidden"); });
+
+  $("#share-btn").on("click", async () => {
+    if (!isLoggedIn()) return openLoginModal();
+    $("#share-modal").removeClass("hidden");
+    const profile = await getMyProfile();
+    if (profile) {
+      $("#share-username").val(profile.username);
+      $("#share-public-toggle").prop("checked", profile.is_public);
+      const url = `${window.location.origin}/movies.html?u=${profile.username}`;
+      $("#share-link-preview").text(profile.is_public ? url : "Turn on 'Make my shelf public' to share.");
+      $("#share-copy-btn").toggleClass("hidden", !profile.is_public).data("url", url);
+    }
+  });
+  $("#close-share-btn").on("click", () => $("#share-modal").addClass("hidden"));
+  $("#share-modal").on("click", function (e) { if (e.target === this) $(this).addClass("hidden"); });
+
+  $("#share-save-btn").on("click", async () => {
+    try {
+      const saved = await saveMyProfile($("#share-username").val(), $("#share-public-toggle").is(":checked"));
+      const url = `${window.location.origin}/movies.html?u=${saved.username}`;
+      $("#share-username").val(saved.username);
+      $("#share-link-preview").text(saved.is_public ? url : "Saved as private.");
+      $("#share-copy-btn").toggleClass("hidden", !saved.is_public).data("url", url);
+      showToast("Share settings saved!");
+    } catch (err) {
+      showToast(err.message);
+    }
+  });
+  $("#share-copy-btn").on("click", function () {
+    const url = $(this).data("url");
+    if (url && navigator.clipboard) {
+      navigator.clipboard.writeText(url);
+      showToast("Public link copied!");
+    }
   });
 
   $(document).on("click", ".view-all-btn", function () {
@@ -449,7 +833,7 @@ $(function () {
     }, 150);
   });
 
-  $("#shelf-search, #rating-filter, #sort-select").on("input change", render);
+  $("#shelf-search, #provider-filter, #rating-filter, #sort-select").on("input change", render);
 
   $(document).on("click", ".open-book", function () {
     openBookModal($(this).data("id"), $(this).data("type"));
@@ -468,14 +852,16 @@ $(function () {
       .then((d) => {
         const cast = d.credits?.cast?.slice(0, 4).map((c) => c.name).join(", ") || "N/A";
         const inProv = d["watch/providers"]?.results?.IN?.flatrate || [];
-        const streaming = inProv.length ? inProv.map((p) => p.provider_name).join(", ") : "Not listed in India";
+        const provHtml = inProv.length
+          ? `<div class="provider-pills">${inProv.map((p) => `<span class="provider-pill">${p.logo_path ? `<img src="${IMG_SMALL + p.logo_path}" alt="">` : ""}${p.provider_name}</span>`).join("")}</div>`
+          : '<span class="muted">Not listed in India</span>';
         const trailer = (d.videos?.results || []).find((v) => v.site === "YouTube" && (v.type === "Trailer" || v.type === "Teaser"));
         const trailerHtml = trailer
           ? `<a href="https://www.youtube.com/watch?v=${trailer.key}" target="_blank" class="btn btn-trailer btn-small" style="align-self:flex-start;">▶ Watch Trailer</a>`
           : "";
         box.html(`
           <p class="modal-overview" style="font-size:13px;">${d.overview || "No overview available."}</p>
-          <p class="modal-meta"><strong>Streaming (IN):</strong> ${streaming}</p>
+          <div><p class="modal-meta"><strong>Streaming (IN):</strong></p>${provHtml}</div>
           <p class="modal-meta"><strong>Cast:</strong> ${cast}</p>
           ${trailerHtml}
         `);
@@ -483,18 +869,18 @@ $(function () {
       .catch(() => box.html('<p class="muted">Could not load details.</p>'));
   });
 
-  $("#book-modal-body").on("click", ".star-btn", function () {
+  $("#book-modal-body").on("click", ".star-hit", function () {
+    if (isPublicMode()) return;
     const picked = Number($(this).data("star"));
     const item = getItem(activeId, activeType);
     const nextStars = Number(item.userStars) === picked ? 0 : picked;
     updateItem(activeId, activeType, { userStars: nextStars });
-    $("#book-modal-body .star-btn").each(function () {
-      $(this).toggleClass("active", Number($(this).data("star")) <= nextStars);
-    });
+    $("#book-modal-body .star-row").html(buildStarPickerHtml(nextStars, false));
     render();
   });
 
   $("#book-modal-body").on("click", ".season-chip", function () {
+    if (isPublicMode()) return;
     const s = Number($(this).data("season"));
     const total = Number($(this).data("total"));
     const item = getItem(activeId, activeType);
@@ -530,7 +916,7 @@ $(function () {
 
   /* Pick for Me */
   $("#pick-random-btn").on("click", () => {
-    const list = getShelf().filter((x) => x.status === "Watchlist");
+    const list = activeList().filter((x) => x.status === "Watchlist");
     const box = $("#random-pick-result");
     if (!list.length) return showToast("Your Watchlist is empty!");
     const pick = list[Math.floor(Math.random() * list.length)];
@@ -548,9 +934,9 @@ $(function () {
     `);
   });
 
-  /* Bulk Add (Movies, TV Shows & Anime all use the same search) */
+  /* Bulk Add */
   $("#bulk-open-btn").on("click", () => {
-    if (window.isLoggedIn && !isLoggedIn()) return openLoginModal();
+    if (!isLoggedIn()) return openLoginModal();
     $("#bulk-status-msg").text("");
     $("#bulk-modal").removeClass("hidden");
   });
@@ -607,8 +993,25 @@ $(function () {
     showToast("Backup exported!");
   });
 
+  /* Keyboard Shortcuts */
   $(document).on("keydown", (e) => {
-    if (e.key === "Escape") $("#book-modal, #bulk-modal").addClass("hidden");
+    if (e.key === "Escape") {
+      $("#book-modal, #bulk-modal, #stats-modal, #upcoming-modal, #share-modal, #auth-modal").addClass("hidden");
+      return;
+    }
+    const tag = (e.target.tagName || "").toLowerCase();
+    if (tag === "input" || tag === "textarea" || tag === "select") return;
+
+    if (e.key === "/") {
+      e.preventDefault();
+      $("#shelf-search").focus();
+    } else if (e.key.toLowerCase() === "v") {
+      $("#view-toggle-btn").click();
+    } else if (e.key.toLowerCase() === "s") {
+      openStatsModal();
+    } else if (e.key.toLowerCase() === "u") {
+      openUpcomingModal();
+    }
   });
 
   window.onShelfSync = render;
