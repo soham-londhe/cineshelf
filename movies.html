@@ -5,12 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>CineShelf - My Shelf</title>
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🎬</text></svg>" />
-  <link rel="stylesheet" href="css/style.css?v=3" />
+  <link rel="stylesheet" href="css/style.css?v=4" />
   <meta name="theme-color" content="#16191e" />
-  <meta property="og:title" content="CineShelf – Movie, TV & Anime Tracker" />
-  <meta property="og:description" content="Discover titles, track seasons, and organize your personal Watchlist & Watched shelves." />
-  <meta property="og:type" content="website" />
-  <meta property="og:url" content="https://cineshelf-soham.netlify.app/" />
   <link rel="manifest" href="manifest.json" />
 </head>
 <body>
@@ -33,7 +29,6 @@
     <div id="public-banner" class="public-banner hidden"></div>
 
     <section class="shelf-top-bar">
-      <!-- Row 1: Category Tabs + Compact Actions -->
       <div class="top-row-main">
         <div class="genre-bar" id="category-tabs">
           <button type="button" class="genre-pill active" data-cat="all">All <span id="tab-all-count"></span></button>
@@ -46,9 +41,8 @@
           <button type="button" id="view-toggle-btn" class="btn btn-secondary btn-small" title="Shortcut: V">📚 Spine</button>
           <button type="button" id="bulk-open-btn" class="btn btn-watched btn-small">+ Add</button>
           <div class="more-menu-wrap">
-            <button type="button" id="more-menu-btn" class="btn btn-secondary btn-small" aria-label="More actions">⋯</button>
+            <button type="button" id="more-menu-btn" class="btn btn-secondary btn-small" aria-label="More">⋯</button>
             <div id="more-menu" class="more-menu hidden">
-              <button type="button" id="stats-btn">📊 Stats &amp; Time</button>
               <button type="button" id="pick-random-btn">🎲 Pick for Me</button>
               <button type="button" id="share-btn">🔗 Share Shelf</button>
               <button type="button" id="export-btn">⬇️ Export Backup</button>
@@ -57,12 +51,9 @@
         </div>
       </div>
 
-      <!-- Row 2: Single Clean Search & Filter Bar -->
       <div class="shelf-controls">
         <input type="text" id="shelf-search" class="sort-select" placeholder="Search my shelf... (/)" />
-        <select id="provider-filter" class="sort-select" title="Filter by Indian streaming service">
-          <option value="all">Platform</option>
-        </select>
+        <button type="button" id="stats-btn" class="btn btn-secondary btn-small" title="Shortcut: S">📊 Stats</button>
         <select id="rating-filter" class="sort-select">
           <option value="all">Rating</option>
           <option value="5">5★ Only</option>
@@ -74,7 +65,7 @@
           <option value="recent">Recent</option>
           <option value="az">A to Z</option>
           <option value="user-rating">My Rating</option>
-          <option value="tmdb-rating">TMDB Rating</option>
+          <option value="score">Score</option>
           <option value="year">Newest</option>
         </select>
         <button type="button" id="clear-filters-btn" class="btn btn-delete btn-small hidden">✕ Clear</button>
@@ -85,35 +76,12 @@
 
     <div id="random-pick-result" class="random-box hidden"></div>
 
-    <section class="shelf-section">
-      <h2 class="section-heading">TV Shows — Watchlist</h2>
-      <div id="tv-watchlist" class="poster-grid"></div>
-    </section>
-
-    <section class="shelf-section">
-      <h2 class="section-heading">TV Shows — Watched</h2>
-      <div id="tv-watched" class="poster-grid"></div>
-    </section>
-
-    <section class="shelf-section">
-      <h2 class="section-heading">Movies — Watchlist</h2>
-      <div id="movies-watchlist" class="poster-grid"></div>
-    </section>
-
-    <section class="shelf-section">
-      <h2 class="section-heading">Movies — Watched</h2>
-      <div id="movies-watched" class="poster-grid"></div>
-    </section>
-
-    <section class="shelf-section">
-      <h2 class="section-heading">Anime — Watchlist</h2>
-      <div id="anime-watchlist" class="poster-grid"></div>
-    </section>
-
-    <section class="shelf-section">
-      <h2 class="section-heading">Anime — Watched</h2>
-      <div id="anime-watched" class="poster-grid"></div>
-    </section>
+    <section class="shelf-section"><h2 class="section-heading">TV Shows — Watchlist</h2><div id="tv-watchlist" class="poster-grid"></div></section>
+    <section class="shelf-section"><h2 class="section-heading">TV Shows — Watched</h2><div id="tv-watched" class="poster-grid"></div></section>
+    <section class="shelf-section"><h2 class="section-heading">Movies — Watchlist</h2><div id="movies-watchlist" class="poster-grid"></div></section>
+    <section class="shelf-section"><h2 class="section-heading">Movies — Watched</h2><div id="movies-watched" class="poster-grid"></div></section>
+    <section class="shelf-section"><h2 class="section-heading">Anime — Watchlist</h2><div id="anime-watchlist" class="poster-grid"></div></section>
+    <section class="shelf-section"><h2 class="section-heading">Anime — Watched</h2><div id="anime-watched" class="poster-grid"></div></section>
   </main>
 
   <footer class="footer">
@@ -126,8 +94,8 @@
   <script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="js/config.js"></script>
-  <script src="js/storage.js?v=3"></script>
-  <script src="js/auth.js?v=3"></script>
-  <script src="js/movies.js?v=3"></script>
+  <script src="js/storage.js?v=4"></script>
+  <script src="js/auth.js?v=4"></script>
+  <script src="js/movies.js?v=4"></script>
 </body>
 </html>

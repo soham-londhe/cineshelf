@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>CineShelf - Discover</title>
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🎬</text></svg>" />
-  <link rel="stylesheet" href="css/style.css" />
+  <link rel="stylesheet" href="css/style.css?v=4" />
   <meta name="theme-color" content="#16191e" />
   <meta property="og:title" content="CineShelf – Movie, TV & Anime Tracker" />
   <meta property="og:description" content="Discover titles, track seasons, and organize your personal Watchlist & Watched shelves." />
@@ -32,7 +32,7 @@
   <main class="container">
     <section class="search-hero">
       <div class="search-bar">
-        <input type="text" id="web-search-input" placeholder="Search movies, TV shows &amp; anime on TMDB..." />
+        <input type="text" id="web-search-input" placeholder="Search movies, TV shows &amp; anime..." />
         <button type="button" id="web-search-btn" class="btn btn-primary">Search</button>
         <button type="button" id="trending-btn" class="btn btn-secondary">Trending</button>
       </div>
@@ -49,20 +49,9 @@
       <button class="genre-pill" data-genre="animation">Animation</button>
     </div>
 
-    <section class="shelf-section">
-      <h2 class="section-heading">Movies</h2>
-      <div id="movies-discover" class="poster-row"></div>
-    </section>
-
-    <section class="shelf-section">
-      <h2 class="section-heading">TV Shows</h2>
-      <div id="tv-discover" class="poster-row"></div>
-    </section>
-
-    <section class="shelf-section">
-      <h2 class="section-heading">Anime</h2>
-      <div id="anime-discover" class="poster-row"></div>
-    </section>
+    <section class="shelf-section"><h2 class="section-heading">Movies</h2><div id="movies-discover" class="poster-row"></div></section>
+    <section class="shelf-section"><h2 class="section-heading">TV Shows</h2><div id="tv-discover" class="poster-row"></div></section>
+    <section class="shelf-section"><h2 class="section-heading">Anime</h2><div id="anime-discover" class="poster-row"></div></section>
   </main>
 
   <div id="detail-modal" class="modal hidden">
@@ -81,8 +70,8 @@
   <script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="js/config.js"></script>
-  <script src="js/storage.js"></script>
-  <script src="js/auth.js"></script>
-  <script src="js/dashboard.js"></script>
+  <script src="js/storage.js?v=4"></script>
+  <script src="js/auth.js?v=4"></script>
+  <script src="js/dashboard.js?v=4"></script>
 </body>
 </html>
